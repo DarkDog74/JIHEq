@@ -12,7 +12,9 @@ from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .audit_service import normalize_audit_summary, paired_item_ids
+from .audit_service import normalize_audit_summary, paired_item_ids, available_item_ids
+from . import audit_config
+from core.audit_catalog import audit_item_name, audit_group_name
 from .config import PROJECT_ROOT, UPLOAD_ROOT, ai_config_status
 from .database import Database
 from .events import event_path
@@ -163,6 +165,39 @@ def _system_or_404(system_id: str) -> dict[str, object]:
 @app.get("/api/health")
 def health() -> dict[str, object]:
     return {"ok": True, "audit_item_count": len(paired_item_ids())}
+
+
+class AuditConfigRequest(BaseModel):
+    disabled_ids: list[str]
+    revision: int
+
+
+def _audit_config_view() -> dict:
+    available = available_item_ids()
+    config = audit_config.read_config(available)
+    disabled = set(config["disabled_ids"])
+    return {**config, "enabled_count": len(available) - len(disabled), "total_count": len(available),
+            "items": [{"id": x, "name": audit_item_name(x), "group": audit_group_name(x), "enabled": x not in disabled} for x in available]}
+
+
+@app.get("/api/audit-config")
+def get_audit_config(user: dict = Depends(current_user)) -> dict:
+    if user["role"] != "admin":
+        raise HTTPException(403, "仅管理员可配置稽核项")
+    return _audit_config_view()
+
+
+@app.put("/api/audit-config")
+def put_audit_config(request: AuditConfigRequest, user: dict = Depends(current_user)) -> dict:
+    if user["role"] != "admin":
+        raise HTTPException(403, "仅管理员可配置稽核项")
+    try:
+        audit_config.save_config(available_item_ids(), request.disabled_ids, request.revision)
+    except audit_config.ConfigConflict as error:
+        raise HTTPException(409, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    return _audit_config_view()
 
 
 @app.get("/api/model-config")
@@ -384,6 +419,19 @@ def recent_systems(user: dict = Depends(current_user)) -> list[dict[str, object]
     return db.list_systems(owner_user_id=str(user["id"]))
 
 
+@app.get("/api/history")
+def audit_history(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
+                  search: str = Query("", max_length=200), user: dict = Depends(current_user)) -> dict[str, object]:
+    page = db.list_job_history(str(user["id"]), limit=limit, offset=offset, search=search.strip())
+    for record in page["items"]:
+        try:
+            _job_result_system(str(record["id"]))
+            record.update(result_available=True, result_message="可查看结果")
+        except HTTPException as error:
+            record.update(result_available=False, result_message=error.detail)
+    return page
+
+
 @app.post("/api/jobs", status_code=202)
 def create_job(request: SourceRequest, user: dict = Depends(current_user)) -> dict[str, object]:
     try:
@@ -525,10 +573,13 @@ def system_summary(system_id: str) -> dict[str, object]:
 
 @app.get("/api/systems/{system_id}/audits/{item_id}")
 def audit_detail(system_id: str, item_id: str) -> dict[str, object]:
-    system = _system_or_404(system_id)
+    return _audit_detail(_system_or_404(system_id), item_id)
+
+
+def _audit_detail(system: dict[str, object], item_id: str) -> dict[str, object]:
     _, summary = _load_summary(system)
     normalized = item_id.strip().upper().replace("_", "-")
-    if normalized not in paired_item_ids():
+    if normalized not in available_item_ids():
         raise HTTPException(status_code=404, detail="稽核项不存在")
     items = summary.get("audit", {}).get("items", [])
     record = next((item for item in items if item.get("item_id") == normalized), None)
@@ -557,12 +608,66 @@ def audit_detail(system_id: str, item_id: str) -> dict[str, object]:
 
 @app.get("/api/systems/{system_id}/report")
 def download_report(system_id: str) -> FileResponse:
-    system = _system_or_404(system_id)
+    return _download_report(_system_or_404(system_id))
+
+
+def _download_report(system: dict[str, object]) -> FileResponse:
     _, summary = _load_summary(system)
     report = Path(str(system["output_dir"])) / "汇总报告.html"
-    generate_report(summary, report)
+    if not report.is_file():
+        generate_report(summary, report)
     return FileResponse(report, media_type="text/html", filename=f"{system['display_name']}-稽核汇总报告.html")
 
+
+def _job_result_system(job_id: str) -> dict[str, object]:
+    job = _job_or_404(job_id)
+    if job["status"] not in {"completed", "completed_with_errors"}:
+        raise HTTPException(404, "该任务尚无已完成结果")
+    system = _system_or_404(str(job["system_id"]))
+    result = Path(str(job.get("result_path") or ""))
+    if not result.is_file():
+        raise HTTPException(404, "结果文件不存在")
+    # Pre-snapshot jobs all pointed at the same mutable system directory.
+    snapshot = db.path.resolve().parent / "jobs" / job_id / "result" / "summary.json"
+    if result.resolve() != snapshot and result.resolve().parent == Path(str(system["output_dir"])).resolve():
+        latest = db.latest_completed_job(str(job["system_id"]))
+        if not latest or latest["id"] != job_id:
+            raise HTTPException(404, "旧版本未留存快照，结果已被后续稽核覆盖")
+    try:
+        payload = json.loads(result.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        raise HTTPException(404, "结果文件不可读取")
+    if not isinstance(payload, dict):
+        raise HTTPException(404, "结果文件格式不正确")
+    if payload.get("job_id") and payload["job_id"] != job_id:
+        raise HTTPException(404, "结果文件属于其他任务")
+    return {**system, "output_dir": str(result.parent)}
+
+
+@app.get("/api/jobs/{job_id}/summary")
+def job_summary(job_id: str) -> dict[str, object]:
+    return _load_summary(_job_result_system(job_id))[1]
+
+
+@app.get("/api/jobs/{job_id}/audits/{item_id}")
+def job_audit_detail(job_id: str, item_id: str) -> dict[str, object]:
+    return _audit_detail(_job_result_system(job_id), item_id)
+
+
+@app.get("/api/jobs/{job_id}/report")
+def job_report(job_id: str) -> FileResponse:
+    return _download_report(_job_result_system(job_id))
+
+
+from .report_generation import router as report_generation_router
+
+app.include_router(report_generation_router)
+from .filing_information import router as filing_information_router
+app.include_router(filing_information_router)
+from .compliance_assessment import router as compliance_assessment_router
+app.include_router(compliance_assessment_router)
+from .three_sync import router as three_sync_router
+app.include_router(three_sync_router)
 
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
 if (FRONTEND_DIST / "assets").is_dir():

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import signal
@@ -18,6 +19,66 @@ from .events import append_event, event_path
 
 
 ACTIVE_STATUSES = {"queued", "running", "cancelling"}
+
+
+def _windows() -> bool:
+    return sys.platform == "win32"
+
+
+def _process_alive(pid: int) -> bool:
+    if _windows():
+        # os.kill(pid, 0) is not a harmless POSIX-style probe on Windows.
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel.OpenProcess(0x1000, False, pid)
+        if not handle:
+            code = ctypes.get_last_error()
+            if code in (6, 87):
+                return False
+            if code == 5:
+                return True  # Not entitled to inspect another process.
+            raise ctypes.WinError(code)
+        try:
+            exit_code = wintypes.DWORD()
+            if not kernel.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            return exit_code.value == 259
+        finally:
+            kernel.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _terminate_worker(pid: int, process: subprocess.Popen | None) -> None:
+    if process is not None and process.poll() is not None:
+        return
+    if _windows():
+        result = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                                capture_output=True, timeout=15,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
+        if result.returncode and _process_alive(pid):
+            raise RuntimeError("无法终止任务工作进程")
+    else:
+        try:
+            os.killpg(pid, signal.SIGTERM)
+            if process is not None:
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(pid, signal.SIGKILL)
+                    process.wait(timeout=5)
+        except ProcessLookupError:
+            pass
 
 
 def system_id_for(source: Path, owner_user_id: str | None = None) -> str:
@@ -39,6 +100,10 @@ class JobManager:
     def _reap_process(self, job_id: str, process: subprocess.Popen[bytes]) -> None:
         process.wait()
         self._processes.pop(job_id, None)
+        job = self.db.get_job(job_id)
+        if job and job.get("status") in {"queued", "running"}:
+            self.db.update_job(job_id, status="failed", stage="failed",
+                               message="工作进程意外退出", error=f"worker exited with code {process.returncode}")
 
     def _forward_worker_output(
         self, job_id: str, process: subprocess.Popen[str], log_path: Path
@@ -53,6 +118,7 @@ class JobManager:
             return
         prefix = f"[worker {job_id[:8]}]"
         handle = None
+        console_available = True
         try:
             log_path.parent.mkdir(parents=True, exist_ok=True)
             handle = log_path.open("a", encoding="utf-8")
@@ -67,7 +133,14 @@ class JobManager:
                     except OSError:
                         handle.close()
                         handle = None
-                print(f"{prefix} {line.rstrip()}", flush=True)
+                if console_available:
+                    try:
+                        print(f"{prefix} {line.rstrip()}", flush=True)
+                    except (UnicodeError, OSError, ValueError):
+                        # Console encoding/closed pipes must never kill the reader:
+                        # a full worker pipe would block auditing before HTTP timeouts.
+                        # Keep draining and retain the complete UTF-8 worker log.
+                        console_available = False
         finally:
             if handle is not None:
                 handle.close()
@@ -80,9 +153,7 @@ class JobManager:
         if not pid:
             self.db.update_job(str(active["id"]), status="failed", stage="failed", message="服务重启前任务未启动完成", error="stale job")
             return
-        try:
-            os.kill(int(pid), 0)
-        except (ProcessLookupError, PermissionError):
+        if not _process_alive(int(pid)):
             self.db.update_job(str(active["id"]), status="failed", stage="failed", message="服务重启时发现任务已中断", error="worker process not running")
 
     def get_job(self, job_id: str) -> dict[str, object] | None:
@@ -121,9 +192,7 @@ class JobManager:
         pid = job.get("pid")
         if not pid:
             return job
-        try:
-            os.kill(int(pid), 0)
-        except ProcessLookupError:
+        if not _process_alive(int(pid)):
             return self.db.update_job(
                 job_id,
                 status="failed",
@@ -131,9 +200,6 @@ class JobManager:
                 message="工作进程已不存在",
                 error="worker process not running",
             )
-        except PermissionError:
-            # 进程还在，只是没权限给它发信号——不能据此判定它死了
-            return job
         return job
 
     def describe_source(self, source_path: str, *, owner_user_id: str | None = None) -> dict[str, object]:
@@ -143,6 +209,8 @@ class JobManager:
         output_root = OUTPUT_ROOT / "users" / owner_user_id if owner_user_id else OUTPUT_ROOT
         output_dir = output_root / safe_output_name(source.name, system_id)
         existing = self.db.get_system(system_id)
+        if existing:
+            output_dir = Path(str(existing["output_dir"]))
         return {
             **preview,
             "system_id": system_id,
@@ -151,6 +219,10 @@ class JobManager:
         }
 
     def create_job(self, source_path: str, *, owner_user_id: str | None = None) -> dict[str, object]:
+        from .audit_service import paired_item_ids
+        selected_items = paired_item_ids()
+        if not selected_items:
+            raise ValueError("没有启用的稽核项")
         active = self.db.get_active_job()
         if active:
             raise RuntimeError("当前服务正在处理任务，请稍后重试")
@@ -181,6 +253,7 @@ class JobManager:
                 "stage": "queued",
                 "progress": 0,
                 "message": "等待工作进程启动",
+                "audit_item_ids": json.dumps(selected_items),
             }
         )
         worker_log = STATE_ROOT / "jobs" / job_id / "worker.log"
@@ -195,6 +268,9 @@ class JobManager:
         ]
         environment = os.environ.copy()
         environment["PYTHONPATH"] = str(PROJECT_ROOT)
+        environment["PYTHONUNBUFFERED"] = "1"
+        # Match the UTF-8 pipe decoder on Windows as well as POSIX.
+        environment["PYTHONIOENCODING"] = "utf-8:replace"
         try:
             process = subprocess.Popen(
                 command,
@@ -204,7 +280,8 @@ class JobManager:
                 # 「任务是不是卡住了」「模型请求发出去没有」本该一眼看出来。
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
-                start_new_session=True,
+                start_new_session=not _windows(),
+                creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW) if _windows() else 0,
                 env=environment,
                 text=True,
                 encoding="utf-8",
@@ -240,9 +317,6 @@ class JobManager:
         self.db.update_job(job_id, status="cancelling", message="正在取消任务")
         pid = job.get("pid")
         if pid:
-            try:
-                os.killpg(int(pid), signal.SIGTERM)
-            except ProcessLookupError:
-                pass
+            _terminate_worker(int(pid), self._processes.get(job_id))
         append_event(job_id, {"type": "job_cancelled", "stage": "cancelled", "message": "任务已取消，上一次有效结果保持不变"})
         return self.db.update_job(job_id, status="cancelled", stage="cancelled", message="任务已取消", error=None)

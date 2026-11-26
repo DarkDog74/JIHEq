@@ -30,11 +30,11 @@ _PROMPT_TEMPLATE = """你是应急演练图片时间水印核验员。现在只�
 2. 文件名、图片名称、EXIF、模型请求文字，以及图片外的报告正文和图注都不算水印。
 3. 图片内普通正文、表格、聊天记录或业务界面自身记载的日期，不等于时间水印。
 4. 纯地点、经纬度、人员姓名等不含日期或时间的信息，不算时间水印。
-5. 看不清、被裁切或无法确认时，必须判定为没有时间水印，不得猜测。
+5. 看不清、被裁切或无法确认时，“有时间水印”必须填null，不得猜测或当作确认没有水印。
 6. 对软件界面截图，若日期时间以独立、高对比的叠字出现在画面角落或边缘，且明显不属于控件、字段、表格、图表坐标轴或日志行，应判定为时间水印；不要仅因底图是软件界面就否定。
 
 只输出一个 JSON 对象，不要输出其他文字：
-{{"有时间水印": <true或false>, "水印文字": "<逐字抄录；没有则为空字符串>", "水印位置": "<左上/右下等；没有则为空字符串>", "依据": "<直接视觉证据，60字以内>", "分析说明": "<第一人称概括核验过程，80字以内>"}}"""
+{{"有时间水印": <true或false或null>, "水印文字": "<逐字抄录；没有则为空字符串>", "水印位置": "<左上/右下等；没有则为空字符串>", "依据": "<直接视觉证据，60字以内>", "分析说明": "<第一人称概括核验过程，80字以内>"}}"""
 
 
 def _image_label(item: Mapping[str, Any]) -> str:
@@ -206,6 +206,8 @@ def audit_ylbg_05(fields: Mapping[str, Any]) -> dict[str, Any]:
             ),
             call_records=call_records or None,
             **detail,
+            review_required=bool(uncheckable) and not missing_watermarks,
+            reason_code="evidence_unreadable" if uncheckable and not missing_watermarks else "business_rule_failed",
         )
     return passed_result(
         "YLBG-05",

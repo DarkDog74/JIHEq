@@ -136,7 +136,7 @@ class STB00RuleTextTests(unittest.TestCase):
         ):
             result = rule_mod.audit_stb_00(_text_fields(STOCK_BODY))
         self.assertFalse(result["passed"])
-        self.assertNotIn("review_required", result)
+        self.assertIs(result.get("review_required"), True)
         self.assertIn("无法识别", result["message"])
 
     def test_model_error_fails_with_prompt_record(self) -> None:
@@ -145,7 +145,7 @@ class STB00RuleTextTests(unittest.TestCase):
         ):
             result = rule_mod.audit_stb_00(_text_fields(STOCK_BODY))
         self.assertFalse(result["passed"])
-        self.assertNotIn("review_required", result)
+        self.assertIs(result.get("review_required"), True)
         records = result["模型调用记录"]
         self.assertIn("存量", records[0]["提示词"])
         self.assertIn("文本模型未配置", records[0]["错误"])
@@ -224,7 +224,7 @@ class STB00RuleImageTests(unittest.TestCase):
             ):
                 result = rule_mod.audit_stb_00(fields)
         self.assertFalse(result["passed"])
-        self.assertNotIn("review_required", result)
+        self.assertIs(result.get("review_required"), True)
         self.assertIn("视觉模型未配置", result["模型调用记录"][0]["错误"])
 
 

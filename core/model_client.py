@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 import httpx
+from platform_app.model_http import post_json, post_stream
 
 from platform_app.llm_transport import (
     LLMStreamError,
@@ -243,13 +244,11 @@ def _post_once(payload: dict[str, Any], timeout: int) -> ModelReply:
     timer = start_timer()
     try:
         if streaming:
-            with httpx.stream(
-                "POST", url, headers=headers, json=payload, timeout=timeout
-            ) as response:
-                status = response.status_code
-                reply = _read_streaming(response)
+            response = post_stream(url, json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers, timeout)
+            status = response.status_code
+            reply = _read_streaming(response)
         else:
-            response = httpx.post(url, headers=headers, json=payload, timeout=timeout)
+            response = post_json(url, headers=headers, json=payload, timeout=timeout)
             status = response.status_code
             reply = _read_blocking(response)
         log_llm_response(status, timer.elapsed_ms, reply)
@@ -272,25 +271,26 @@ _MAX_TIMEOUT_SECONDS = 300
 
 
 def _effective_timeout(config_timeout: int, prompt_chars: int, *, has_images: bool) -> int:
-    """思考型模型推理耗时长，按调用规模抬高超时下限（用户配置只作为下限参与）。"""
-    timeout = max(int(config_timeout or 30), 60)
-    if has_images:
-        timeout = max(timeout, 120)
-    if prompt_chars > 10000:
-        timeout = max(timeout, 180)
-    return min(timeout, _MAX_TIMEOUT_SECONDS)
+    """The configured timeout is the whole call's budget, including retries."""
+    return min(max(int(config_timeout or 30), 3), _MAX_TIMEOUT_SECONDS)
 
 
 def _post(payload: dict[str, Any], timeout: int) -> ModelReply:
-    """带重试的调用：429 指数退避，超时加倍重试，空回复重试；确定性 4xx 不重试。
-
-    连续失败达到上限后抛 ModelCallError，由规则层转 needs_review。
-    """
-    current_timeout = timeout
+    """Retry transient failures without extending the total configured budget."""
+    deadline = time.monotonic() + timeout
     last_error: Exception | None = None
+
+    def pause(seconds: float) -> None:
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(seconds, remaining))
+
     for attempt in range(1, _MAX_ATTEMPTS + 1):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ModelCallError(f"模型调用超时（含重试总上限 {timeout} 秒）") from last_error
         try:
-            return _post_once(payload, current_timeout)
+            return _post_once(payload, remaining)
         except _NonRetryableHTTPError:
             # 401/403/400 等：配置或凭据问题，立即失败避免每次调用白拖数十秒。
             raise
@@ -300,24 +300,20 @@ def _post(payload: dict[str, Any], timeout: int) -> ModelReply:
             wait = error.retry_after if error.retry_after else min(10 * 2 ** (attempt - 1), 60)
             if attempt >= _MAX_ATTEMPTS:
                 break
-            time.sleep(wait)
+            pause(wait)
         except ModelCallError as error:
             last_error = error
             if attempt >= _MAX_ATTEMPTS:
                 break
-            message = str(error)
-            if "超时" in message:
-                current_timeout = min(current_timeout * 2, _MAX_TIMEOUT_SECONDS)
-                time.sleep(1)
-            else:
-                time.sleep(min(2 * attempt, 6))
+            pause(1 if "超时" in str(error) else min(2 * attempt, 6))
         except _EmptyReplyError:
             last_error = ModelCallError("模型回复内容为空（多次重试后仍为空）")
             if attempt >= _MAX_ATTEMPTS:
                 break
             # 思考型模型可能把 token 花在推理上导致 content 为空，加倍重试。
-            payload["max_tokens"] = min(int(payload.get("max_tokens") or 4096) * 2, 32768)
-            time.sleep(1)
+            if payload.get("max_tokens") is not None:
+                payload["max_tokens"] = min(int(payload["max_tokens"]) * 2, 32768)
+            pause(1)
     raise last_error or ModelCallError("模型调用失败")
 
 
@@ -344,9 +340,9 @@ def chat(prompt: str, *, max_tokens: int = 4096) -> ModelReply:
 
 
 def chat_with_images(
-    prompt: str, image_paths: Sequence[Path | str], *, max_tokens: int = 8192
+    prompt: str, image_paths: Sequence[Path | str], *, max_tokens: int | None = 8192
 ) -> ModelReply:
-    """调用网页配置的统一模型（图片以 base64 内嵌）。"""
+    """调用网页配置的统一模型；max_tokens=None 时不发送输出上限参数。"""
     config = load_model_config()
     model = str(config.get("model") or "")
     if not model:
@@ -385,9 +381,10 @@ def chat_with_images(
         body: dict[str, Any] = {
             "model": model,
             "temperature": 0,
-            "max_tokens": max_tokens,
             "messages": [{"role": "user", "content": content}],
         }
+        if max_tokens is not None:
+            body["max_tokens"] = max_tokens
         if not parse_extra_body(config):
             body.update(_thinking_controls(model))
         return _post(body, timeout)

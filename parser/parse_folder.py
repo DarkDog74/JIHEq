@@ -148,7 +148,7 @@ def classify(path: Path) -> Category | None:
     # 资产清单可能使用“资产表”命名，且个别文件名前缀含“定级报告”。
     # Excel 容器比该前缀更能说明它是资产表，应先于定级报告分类。
     if path.suffix.casefold() in {".xls", ".xlsx"} and any(
-        value in name for value in ("资产清单", "资产表")
+        value in name for value in ("资产清单", "资产表", "资产信息导入模板")
     ):
         return CATEGORY_BY_CODE["2.3"]
     if "定级报告" in name:

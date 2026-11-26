@@ -1,0 +1,16 @@
+# Offline application update on the previously validated Linux ARM64 runtime.
+# Base layers remain included in docker save output.
+ARG RUNTIME_IMAGE=jihe-audit:20261020-arm64
+FROM ${RUNTIME_IMAGE}
+WORKDIR /app
+COPY docker/wheels /tmp/jihe-wheels
+RUN python -m pip install --no-index --no-deps /tmp/jihe-wheels/python_docx-1.2.0-py3-none-any.whl \
+    && rm -rf /tmp/jihe-wheels \
+    && python -c "import docx,lxml,argon2,httpx,cv2; print('runtime imports verified')"
+COPY . .
+ARG IMAGE_VERSION=20261113-arm64
+LABEL org.opencontainers.image.title="JIHE audit and document generation" \
+      org.opencontainers.image.version="${IMAGE_VERSION}"
+HEALTHCHECK --interval=30s --timeout=15s --start-period=45s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/health', timeout=5).read()" || exit 1
+CMD ["python", "app.py"]

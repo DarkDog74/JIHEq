@@ -1,46 +1,55 @@
-# 构建上下文排除清单
-# 项目目录总计约 4.0G，其中绝大部分是跑批产物和评测数据，不应进入镜像。
-
-# --- 版本控制与虚拟环境 ---
-.git
-.gitignore
-.venv/
-.venv_旧环境_*/
-venv/
-env/
-
-# --- 密钥：绝不进入镜像层，即使后续删除仍可从历史层还原 ---
-secrets.env
-secrets.env_副本*
-secrets.env_副本2
-*.env
-!secrets.env.example
-
-# --- 大数据：跑批产物与评测原始材料 ---
-output/
-评估集201/
-docs/qq/
-release/
+# Runtime sources only. ASCII patterns support older Docker Desktop builders.
+**
+!app.py
+!main.py
+!requirements*.txt
+!README.md
+!core/
+!core/**
+!config/
+!config/**
+!audit_rules/
+!audit_rules/**
+!extractors/
+!extractors/**
+!parser/
+!parser/**
+!parsing_engine/
+!parsing_engine/**
+!platform_app/
+!platform_app/**
+!templates/
+!templates/**
+!reference_data/
+!reference_data/**
+!Reference_documents/
+!Reference_documents/**
+!tools/
+!tools/**
+!tests/
+!tests/**
+!docs/
+!docs/**
+!frontend/
+!frontend/dist/
+!frontend/dist/**
+# Re-exclude local artifacts even inside an allowed source directory.
+**/__pycache__/**
+**/*.pyc
+**/*.pyo
+**/*.env
+**/secrets.env*
+**/*.db
+**/*.db-*
+**/*.log
+parser/.claude/**
+docs/qq/**
 reference_data/ground_truth.v1.json
-模型稽核指标对比.xlsx
-*.log
 
-# --- 前端依赖：保留 frontend/dist，网页由它提供 ---
-frontend/node_modules/
-frontend/test-results/
-frontend/playwright-report/
-frontend/*.tsbuildinfo
+**/node_modules
+**/node_modules/**
+tools/asset_inventory.mjs
 
-# --- Python 缓存 ---
-__pycache__/
-*.py[cod]
-*.egg-info/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-
-# --- 系统文件 ---
-.DS_Store
-Thumbs.db
-.~*
-~$*
+!docker/
+!docker/wheels/
+!docker/wheels/*.whl

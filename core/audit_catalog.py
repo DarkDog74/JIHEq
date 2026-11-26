@@ -45,7 +45,7 @@ AUDIT_ITEM_NAMES: dict[str, str] = {
     "ZIC-02": "检查资产类型是否符合《资产类型划分标准》",
     "ZIC-03": "检查每条资产记录的必填字段是否填写完整",
     "STB-00": "检查新改扩系统三同步材料是否齐全、存量系统是否有存量说明",
-    "STB-04": "检查三同步报告是否加盖网管中心章",
+    "STB-04": "检查三同步报告是否盖章",
     "ZM-01": "检查证明材料检查项说明与截图内容是否对应",
     "YJYA-01": "检查应急预案与演练报告中的演练项目是否一致",
     "YJYA-02": "检查应急预案是否包含安全事件定级章节",
@@ -97,3 +97,22 @@ def audit_group_name(item_id: str) -> str:
 def audit_item_enabled(item_id: str) -> bool:
     normalized = item_id.strip().upper().replace("_", "-")
     return normalized not in DISABLED_ITEMS
+
+
+def audit_check_scope(item_id: str) -> dict[str, str] | None:
+    """Describe the evidence actually checked, without expanding business rules."""
+    scopes = {
+        "DJ-07": ("结构存在性检查", "仅核验拓扑章节图片标记及网络边界说明章节存在，不判断图文内容是否充分。"),
+        "YJYA-02": ("标题存在性检查", "仅核验安全事件定级正文标题存在，不判断定级条件是否完整。"),
+        "YJYA-03": ("级别存在性检查", "仅核验正文出现至少两个不同响应级别，不判断各级启动条件和措施是否完整。"),
+        "YLBG-04": ("要素完整性检查", "核验目标、时间、人员、过程、现场照片要素及照片标记，不评价演练内容或照片真实性。"),
+        "YLBG-01": ("材料存在性检查", "按声明等级核验当前演练报告存在，不评价报告内容质量。"),
+        "FHX-04": ("填写及文件存在性检查", "仅检查答案说明非空或证明文件存在，不逐项判断证据有效性。"),
+        "FHX-01": ("说明及编号覆盖检查", "检查说明的实质内容标记与所需证明编号覆盖，不验证截图与要求是否对应。"),
+        "STB-00": ("场景及材料检查", "识别新改扩或存量场景，检查清单存在或存量说明，不验证Excel清单具体内容。"),
+    }
+    if item_id.startswith("DCZ-"):
+        value = ("材料存在性检查", "仅核验指定材料文件存在，不评价内容完整性或合规性。")
+    else:
+        value = scopes.get(item_id)
+    return {"label": value[0], "description": value[1]} if value else None

@@ -67,17 +67,19 @@ def audit_stb_00(fields: Mapping[str, Any]) -> dict[str, Any]:
             "STB-00",
             ["三同步报告没有可读内容（无正文也无图片）"],
             "三同步报告没有可读内容",
+            review_required=True, reason_code="evidence_unreadable",
         )
     try:
         image_paths = [resolve_staged_image(entry) for entry in staged]
     except StagedImageExpiredError as error:
-        return failed_result("STB-00", [str(error)], "三同步报告图片路径已失效，无法判断")
+        return failed_result("STB-00", [str(error)], "三同步报告图片路径已失效，无法判断", review_required=True, reason_code='evidence_unreadable', )
 
     if body:
         body_text = body[:20000] + ("…（正文过长已截断）" if len(body) > 20000 else "")
     else:
         body_text = "（报告内容为图片，见随附图片）"
     prompt = _PROMPT_TEMPLATE.format(body=body_text)
+    reply = None
     try:
         if image_paths:
             reply = _chat_with_images(prompt, image_paths, max_tokens=1024)
@@ -89,7 +91,8 @@ def audit_stb_00(fields: Mapping[str, Any]) -> dict[str, Any]:
             "STB-00",
             [f"模型调用失败：{error}"],
             "无法判断三同步报告场景：模型调用失败",
-            call_records=[call_record(prompt, error=error)],
+            call_records=[call_record(prompt, reply=reply, error=error)],
+            review_required=True, reason_code="model_unavailable",
         )
 
     record = [call_record(prompt, reply)]
@@ -99,6 +102,7 @@ def audit_stb_00(fields: Mapping[str, Any]) -> dict[str, Any]:
         "三同步报告存在": report_exists,
         "三同步报告清单存在": report_list_exists,
         "三同步报告清单文件": report_list_files,
+        "Excel候选文件": list(fields.get("Excel候选文件") or []),
     }
 
     scene = str(payload.get("场景") or "").strip()
@@ -109,6 +113,7 @@ def audit_stb_00(fields: Mapping[str, Any]) -> dict[str, Any]:
             "无法判断三同步报告场景：模型结论无法识别",
             call_records=record,
             **detail,
+            review_required=True, reason_code="model_response_invalid",
         )
 
     detail["场景"] = scene
@@ -119,6 +124,14 @@ def audit_stb_00(fields: Mapping[str, Any]) -> dict[str, Any]:
                 "报告内容属于新改扩，三同步报告和报告清单均存在",
                 call_records=record,
                 **detail,
+            )
+        excel_candidates = detail["Excel候选文件"]
+        if excel_candidates:
+            return failed_result(
+                "STB-00",
+                ["未匹配到三同步报告清单名称，但存在Excel文件，请人工校核：" + "、".join(map(str, excel_candidates))],
+                "未匹配到三同步报告清单，存在Excel候选，需人工校核",
+                review_required=True, call_records=record, **detail,
             )
         return failed_result(
             "STB-00",
@@ -139,6 +152,7 @@ def audit_stb_00(fields: Mapping[str, Any]) -> dict[str, Any]:
             "无法判断存量情况说明：模型结论无法识别",
             call_records=record,
             **detail,
+            review_required=True, reason_code="model_response_invalid",
         )
     if stock_description == "有":
         return passed_result(

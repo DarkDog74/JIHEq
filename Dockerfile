@@ -8,7 +8,8 @@
 #     jihe-audit:latest
 # 访问：http://localhost:8765
 
-FROM python:3.13-slim
+ARG PYTHON_IMAGE=python:3.13-slim
+FROM ${PYTHON_IMAGE}
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -49,6 +50,7 @@ COPY . .
 
 ENV AUDIT_HOST=0.0.0.0 \
     AUDIT_PORT=8765 \
+    AUDIT_URL_PREFIX=/chuilei/jihe \
     AUDIT_PLATFORM_OUTPUT=/app/output/单系统
 
 RUN mkdir -p /app/output/单系统
@@ -56,6 +58,6 @@ RUN mkdir -p /app/output/单系统
 EXPOSE 8765
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/').read()" || exit 1
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/health').read()" || exit 1
 
 CMD ["python", "app.py"]

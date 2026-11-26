@@ -121,7 +121,7 @@ def _classify_preview(path: Path) -> tuple[str, str] | None:
     if "系统信息表" in name and suffix in {".doc", ".docx", ".wps"}:
         return "2.2", "备案信息表"
     if suffix in {".xls", ".xlsx"} and any(
-        keyword in name for keyword in ("资产清单", "资产表")
+        keyword in name for keyword in ("资产清单", "资产表", "资产信息导入模板")
     ):
         return "2.3", "资产清单"
     for code, title, keywords, suffixes in CATEGORY_RULES:

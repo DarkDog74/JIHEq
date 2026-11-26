@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from .registry import register_rule
+from extractors.zic_03 import _optional_header
 
 
 @register_rule("ZIC-03", required_fields=("资产记录行数", "不完整资产记录"))
@@ -15,6 +16,13 @@ def audit_zic_03(fields: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("不完整资产记录必须是数组")
 
     issues: list[str] = []
+    missing_columns = fields.get("缺失必填列", [])
+    if not isinstance(missing_columns, list):
+        raise ValueError("缺失必填列必须是数组")
+    for table in missing_columns:
+        if not isinstance(table, Mapping) or not isinstance(table.get("缺失字段"), list) or not table["缺失字段"]:
+            raise ValueError("缺失必填列格式无效")
+        issues.append(f"资产清单表头（Markdown第{table.get('表头Markdown行号')}行）缺少必填列：" + "、".join(map(str, table["缺失字段"])))
     missing_cell_count = 0
     for index, item in enumerate(incomplete_rows, start=1):
         if not isinstance(item, Mapping):
@@ -23,7 +31,9 @@ def audit_zic_03(fields: Mapping[str, Any]) -> dict[str, Any]:
         missing_fields = item.get("缺失字段")
         if not isinstance(row, int) or not isinstance(missing_fields, list) or not missing_fields:
             raise ValueError(f"不完整资产记录第{index}项字段不完整")
-        field_names = [str(field).strip() for field in missing_fields]
+        field_names = [str(field).strip() for field in missing_fields if not _optional_header(str(field))]
+        if not field_names:
+            continue
         if any(not field for field in field_names):
             raise ValueError(f"不完整资产记录第{index}项包含空字段名")
         missing_cell_count += len(field_names)
@@ -34,12 +44,14 @@ def audit_zic_03(fields: Mapping[str, Any]) -> dict[str, Any]:
         "item_id": "ZIC-03",
         "passed": passed,
         "checked_rows": row_count,
-        "incomplete_row_count": len(incomplete_rows),
+        "incomplete_row_count": len(issues) - len(missing_columns),
+        "missing_column_table_count": len(missing_columns),
+        "missing_columns": missing_columns,
         "missing_cell_count": missing_cell_count,
         "issues": issues,
         "message": (
-            f"资产记录行数={row_count}，除备注外每条记录各字段均已填写"
+            f"资产记录行数={row_count}，每条记录必填字段均已填写（映射IP、其他IP、域名、备注可选）"
             if passed
-            else f"资产记录行数={row_count}，发现{len(incomplete_rows)}条不完整记录"
+            else f"资产记录行数={row_count}，缺列资产表={len(missing_columns)}张，不完整记录={len(issues) - len(missing_columns)}条"
         ),
     }

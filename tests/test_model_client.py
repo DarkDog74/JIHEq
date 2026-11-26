@@ -108,7 +108,7 @@ class ChatConfigurationTests(unittest.TestCase):
         response.json.return_value = {"choices": [{"message": {"content": "OK"}}]}
         with (
             patch("core.model_client.load_model_config", return_value=config),
-            patch("core.model_client.httpx.post", return_value=response) as post,
+            patch("core.model_client.post_json", return_value=response) as post,
         ):
             reply = chat("ping", max_tokens=128)
 
@@ -135,7 +135,7 @@ class RetryPolicyTests(unittest.TestCase):
         response = Mock(status_code=401, text="Unauthorized", headers={})
         with (
             patch("core.model_client.load_model_config", return_value=self._config()),
-            patch("core.model_client.httpx.post", return_value=response) as post,
+            patch("core.model_client.post_json", return_value=response) as post,
             patch("core.model_client.time.sleep") as sleep,
         ):
             with self.assertRaises(ModelCallError) as context:
@@ -148,7 +148,7 @@ class RetryPolicyTests(unittest.TestCase):
         response = Mock(status_code=429, text="", headers={})
         with (
             patch("core.model_client.load_model_config", return_value=self._config()),
-            patch("core.model_client.httpx.post", return_value=response) as post,
+            patch("core.model_client.post_json", return_value=response) as post,
             patch("core.model_client.time.sleep"),
         ):
             with self.assertRaises(ModelCallError) as context:
@@ -160,7 +160,7 @@ class RetryPolicyTests(unittest.TestCase):
         response = Mock(status_code=500, text="server error", headers={})
         with (
             patch("core.model_client.load_model_config", return_value=self._config()),
-            patch("core.model_client.httpx.post", return_value=response) as post,
+            patch("core.model_client.post_json", return_value=response) as post,
             patch("core.model_client.time.sleep"),
         ):
             with self.assertRaises(ModelCallError) as context:

@@ -58,7 +58,7 @@ def audit_fx_06(fields: Mapping[str, Any]) -> dict[str, Any]:
     try:
         image_paths = _topology_image_paths(fields)
     except StagedImageExpiredError as error:
-        return failed_result("FX-06", [str(error)], "拓扑图图片路径已失效，无法识别")
+        return failed_result("FX-06", [str(error)], "拓扑图图片路径已失效，无法识别", review_required=True, reason_code='evidence_unreadable', )
     if not image_paths:
         return failed_result(
             "FX-06",
@@ -84,6 +84,7 @@ def audit_fx_06(fields: Mapping[str, Any]) -> dict[str, Any]:
             "无法识别拓扑图内容：模型调用失败",
             call_records=error.records
             or [call_record(error.prompt, error=error.error)],
+            review_required=True, reason_code="model_unavailable",
         )
 
     detail = {
@@ -93,7 +94,7 @@ def audit_fx_06(fields: Mapping[str, Any]) -> dict[str, Any]:
     }
 
     # 判定口径（2026-09 更新）：先判清晰度，再核对 IP——
-    # 模型未明确回答“拓扑图清晰”=true（不清晰或没回答）一律不通过，
+    # 模型未明确确认清晰时转人工，避免将识别限制当作业务失败。
     # 理由固定为“拓扑图不清晰，无法判定”；清晰时才继续 IP 核对。
     if not topology_is_clear(payload):
         return failed_result(
@@ -109,10 +110,11 @@ def audit_fx_06(fields: Mapping[str, Any]) -> dict[str, Any]:
             "拓扑图不清晰，无法判定",
             call_records=records,
             **detail,
+            review_required=True, reason_code="evidence_unreadable",
         )
 
     # IP 核对（2026-08-26 定稿）：只看 IP，不做名称匹配——
-    # 没提取到任何 IP 直接不通过；提取到了由代码逐个到资产清单核对。
+    # 未提取IP转人工；提取到了由代码逐个到资产清单核对。
     ips = extract_node_ips(payload)
     asset_ips = set(fields.get("资产IP清单") or [])
 
@@ -126,6 +128,7 @@ def audit_fx_06(fields: Mapping[str, Any]) -> dict[str, Any]:
             "风险评估报告拓扑图未提取到 IP，无法确认与资产清单一致",
             call_records=records,
             **detail,
+            review_required=True, reason_code="evidence_unreadable",
         )
 
     detail["模型识别IP"] = ips

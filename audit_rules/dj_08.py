@@ -27,11 +27,12 @@ def audit_dj_08(fields: Mapping[str, Any]) -> dict[str, Any]:
             ["提取阶段未记录拓扑图文件路径"],
             "拓扑图文件缺失，无法识别",
             拓扑图=fields.get("拓扑图"),
+            review_required=True, reason_code="evidence_unreadable",
         )
     try:
         image_paths = [resolve_staged_image(entry) for entry in staged]
     except StagedImageExpiredError as error:
-        return failed_result("DJ-08", [str(error)], "拓扑图图片路径已失效，无法识别")
+        return failed_result("DJ-08", [str(error)], "拓扑图图片路径已失效，无法识别", review_required=True, reason_code='evidence_unreadable', )
 
     try:
         payload, records = recognize_topology(image_paths)
@@ -42,20 +43,23 @@ def audit_dj_08(fields: Mapping[str, Any]) -> dict[str, Any]:
             "无法识别拓扑图内容：模型调用失败",
             call_records=error.records
             or [call_record(error.prompt, error=error.error)],
+            review_required=True, reason_code="model_unavailable",
         )
 
     detail = {
         "拓扑图": fields.get("拓扑图"),
         "模型识别说明": payload.get("识别说明"),
     }
+    if payload.get("拓扑图清晰") is False:
+        return failed_result("DJ-08", ["拓扑图不清晰，无法完成IP核对"], "拓扑图不清晰，需人工校核",
+                             review_required=True, reason_code="evidence_unreadable", call_records=records, **detail)
 
     ips = extract_node_ips(payload)
     asset_ips = set(fields.get("资产IP清单") or [])
     detail["模型识别IP"] = ips
 
     if not ips:
-        # 识别不出 IP 即无法证明“拓扑图 IP ⊆ 资产清单”，按不通过处理
-        # （与 STB-04“无图即无章”同一口径，不转人工）。
+        # 未识别到IP不能证明业务不符，转人工核对原图。
         return failed_result(
             "DJ-08",
             [
@@ -65,6 +69,7 @@ def audit_dj_08(fields: Mapping[str, Any]) -> dict[str, Any]:
             "拓扑图中未能识别到任何 IP，无法确认包含在资产清单中",
             call_records=records,
             **detail,
+            review_required=True, reason_code="evidence_unreadable",
         )
 
     extra_ips = [ip for ip in ips if ip not in asset_ips]

@@ -27,7 +27,7 @@ from .llm_transport import (
 
 DEFAULT_BASE_URL = "https://open.bigmodel.cn/api/paas/v4"
 DEFAULT_MODEL = "glm-5v-turbo"
-SUGGESTED_MODELS = ("glm-5v-turbo", "glm-5.3-flash")
+SUGGESTED_MODELS = ("zhanlu/deepseek-v4.1-flash", "glm-5v-turbo", "glm-5.3-flash")
 DEFAULT_TIMEOUT_SECONDS = 120
 MIN_TIMEOUT_SECONDS = 3
 MAX_TIMEOUT_SECONDS = 300

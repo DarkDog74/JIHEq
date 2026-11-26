@@ -82,8 +82,8 @@ onBeforeUnmount(() => window.clearInterval(timer))
     <section class="login-card">
       <div class="login-mark" aria-hidden="true">稽</div>
       <p class="login-eyebrow">浙江移动</p>
-      <h1>定级备案报告稽核系统</h1>
-      <p class="login-description">登录后上传材料，查看你的稽核任务与报告。</p>
+      <h1>定级备案工作台</h1>
+      <p class="login-description">登录后可独立使用材料稽核或定级报告编制功能。</p>
       <form @submit.prevent="login">
         <label for="username">账号</label>
         <input id="username" v-model="username" autocomplete="username" maxlength="64" required autofocus placeholder="请输入账号">

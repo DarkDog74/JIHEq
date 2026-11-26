@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
 from .dj_04 import _is_separator_row, _split_markdown_row
 from .registry import register_extractor
+from .errors import ExtractorNotApplicableError
 
 
-class ZIC02ExtractionError(ValueError):
+class ZIC02ExtractionError(ExtractorNotApplicableError):
     """ZIC-02 的资产类型列无法可靠提取。"""
 
 
@@ -18,7 +20,9 @@ _CATALOG_PATH = Path(__file__).parent.parent / "reference_data" / "zic_02_asset_
 
 def _normalize_asset_type(value: str) -> str:
     """仅消除排版差异，不把不同业务类型视为同一类型。"""
-    return re.sub(r"\s+", "", value).replace("（", "(").replace("）", ")").replace("其它", "其他")
+    value = unicodedata.normalize("NFKC", value)
+    value = "".join(c for c in value if unicodedata.category(c) != "Cf")
+    return re.sub(r"\s+", "", value).replace("其它", "其他").casefold()
 
 
 def _load_standard_types() -> set[str]:
@@ -52,8 +56,8 @@ def extract_zic_02_text(markdown: str) -> dict[str, Any]:
             headers = cells
             normalized_headers = [_normalize_asset_type(value) for value in headers]
             type_index = (
-                normalized_headers.index("资产类型")
-                if "资产类型" in normalized_headers
+                normalized_headers.index(_normalize_asset_type("资产类型"))
+                if _normalize_asset_type("资产类型") in normalized_headers
                 else None
             )
             continue

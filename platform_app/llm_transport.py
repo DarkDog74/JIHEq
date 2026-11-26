@@ -149,7 +149,7 @@ def consume_stream(lines: Iterable[str]) -> tuple[str, str | None]:
     total = 0
     for event_name, data in iter_sse_events(lines):
         if data == "[DONE]":
-            continue
+            break
         try:
             chunk = json.loads(data)
         except json.JSONDecodeError as error:

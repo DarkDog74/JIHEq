@@ -28,7 +28,7 @@ class ZIC02ExtractorTests(unittest.TestCase):
         self.assertEqual(result["资产类型行数"], 4)
         self.assertEqual(
             [(item["资产清单行号"], item["资产类型"]) for item in result["不在资产类型划分标准表的类型"]],
-            [(3, "虚拟机"), (4, "")],
+            [(4, "")],
         )
 
     def test_rejects_table_without_asset_type_column(self) -> None:

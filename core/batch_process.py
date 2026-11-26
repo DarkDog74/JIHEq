@@ -21,7 +21,7 @@ from extractors.common import audit_artifact_scope, portable_artifact_fields
 
 
 JsonObject = dict[str, Any]
-AUDIT_CLASSIFICATIONS = ("passed", "failed", "not_applicable")
+AUDIT_CLASSIFICATIONS = ("passed", "failed", "not_applicable", "needs_review")
 
 
 def _classify_success(
@@ -31,7 +31,7 @@ def _classify_success(
     if rule_result.get("applicable") is False:
         return "not_applicable", "not_applicable"
     if rule_result.get("review_required") is True or fields.get("需人工复核") is True:
-        return "failed", "needs_review"
+        return "needs_review", str(rule_result.get("reason_code") or "needs_review")
     if bool(rule_result.get("passed")):
         return "passed", "passed"
     reason_code = str(rule_result.get("reason_code") or "rule_failed")
@@ -40,12 +40,14 @@ def _classify_success(
 
 def _classification_counts(runs: list[JsonObject]) -> dict[str, int]:
     counts = Counter(str(record["classification"]) for record in runs)
-    return {name: counts.get(name, 0) for name in AUDIT_CLASSIFICATIONS}
+    return {name: counts.get(name, 0) for name in AUDIT_CLASSIFICATIONS if name != "needs_review" or counts.get(name)}
 
 
 def _aggregate_classification(counts: dict[str, int], total: int) -> str:
     if counts["failed"]:
         return "failed"
+    if counts.get("needs_review"):
+        return "needs_review"
     if total and counts["not_applicable"] == total:
         return "not_applicable"
     return "passed"
@@ -338,7 +340,7 @@ def run_batch(
                 {
                     **run_record,
                     "status": "extraction_error",
-                    "classification": "failed",
+                    "classification": "needs_review",
                     "reason_code": "extraction_error",
                     "error": f"{type(error).__name__}: {error}",
                 }
@@ -358,7 +360,7 @@ def run_batch(
     audit_counts = _classification_counts(runs)
     classification = _aggregate_classification(audit_counts, len(unit_directories))
     # 兼容旧调用方：不适用不是失败，但三分类应以 classification 为准。
-    batch_passed = classification != "failed"
+    batch_passed = classification in {"passed", "not_applicable"}
     summary: JsonObject = {
         "dataset_directory": str(dataset_dir),
         "item_id": normalized_item_id,
@@ -404,6 +406,8 @@ def format_batch_summary(summary: JsonObject, output_dir: Path) -> str:
             declared_level = record.get("declared_level")
             if record.get("classification") == "not_applicable":
                 result_label = "⏭️ 不适用"
+            elif record.get("classification") == "needs_review":
+                result_label = "需人工校核"
             elif record.get("classification") == "passed":
                 result_label = "✅ 通过"
             else:
@@ -688,6 +692,7 @@ def format_batch_summary(summary: JsonObject, output_dir: Path) -> str:
             f"通过：{audit_counts.get('passed', 0)}",
             f"不通过（含缺材料/异常）：{audit_counts.get('failed', 0)}",
             f"不适用：{audit_counts.get('not_applicable', 0)}",
+            f"需人工校核：{audit_counts.get('needs_review', 0)}",
             f"缺少目标文档：{status_counts.get('missing_document', 0)}",
             f"匹配到多份文档：{status_counts.get('multiple_documents', 0)}",
             f"不存在修订历史：{status_counts.get('missing_revision_history', 0)}",

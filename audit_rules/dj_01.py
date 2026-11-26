@@ -115,7 +115,7 @@ def audit_dj_01(fields: Mapping[str, Any]) -> dict[str, Any]:
     try:
         standard, section_summary = _standard_material(fields)
     except ReferenceDocumentMissingError as error:
-        return failed_result("DJ-01", [str(error)], "无法按细化指标核对：参考标准缺失")
+        return failed_result("DJ-01", [str(error)], "无法按细化指标核对：参考标准缺失", review_required=True, reason_code='reference_unavailable', )
 
     prompt = _PROMPT_TEMPLATE.format(
         unit_type=unit_type,
@@ -127,6 +127,7 @@ def audit_dj_01(fields: Mapping[str, Any]) -> dict[str, Any]:
         reason_R=reasons["规模和服务范围"].get("理由原文", ""),
         reason_V=reasons["提供服务的重要性"].get("理由原文", ""),
     )
+    reply = None
     try:
         reply = _chat(prompt, max_tokens=32768)
         payload = extract_json_object(reply.text)
@@ -135,13 +136,18 @@ def audit_dj_01(fields: Mapping[str, Any]) -> dict[str, Any]:
             "DJ-01",
             [f"模型调用失败：{error}"],
             "无法按细化指标核对：模型调用失败",
-            call_records=[call_record(prompt, error=error)],
+            call_records=[call_record(prompt, reply=reply, error=error)],
+            review_required=True, reason_code="model_unavailable",
         )
 
     record = [call_record(prompt, reply)]
+    entries = payload.get("要素结论")
+    if not isinstance(entries, list) or len(entries) != 3 or any(not isinstance(item, Mapping) for item in entries):
+        return failed_result("DJ-01", ["模型输出的要素结论结构异常"], "需人工校核：模型结论结构异常",
+                             review_required=True, reason_code="model_response_invalid", call_records=record)
     conclusions = {
         str(item.get("要素")): item
-        for item in (payload.get("要素结论") or [])
+        for item in entries
         if isinstance(item, Mapping)
     }
     if any(element not in conclusions for element in expected):
@@ -151,10 +157,10 @@ def audit_dj_01(fields: Mapping[str, Any]) -> dict[str, Any]:
             "无法按细化指标核对：模型结论不完整",
             call_records=record,
             评测表网络类型=fields.get("评测表网络类型"),
+            review_required=True, reason_code="model_response_invalid",
         )
 
-    # 判定口径（2026-08-26 定稿）：彻底二元，判定完全跟随模型给出的具体结论，
-    # 不设置信度门槛；模型给不出结论（null/缺失）也判不通过。
+    # 无法定档或输出非法转人工；已确认的赋值差异仍为业务不通过。
     detail = {
         "要素结论": None,  # 稍后填充
         "评测表网络类型": fields.get("评测表网络类型"),
@@ -163,25 +169,32 @@ def audit_dj_01(fields: Mapping[str, Any]) -> dict[str, Any]:
         detail["标准章节"] = section_summary
 
     issues: list[str] = []
+    uncertain: list[str] = []
     summary: list[str] = []
     for element in expected:
         reported = reasons[element].get("报告赋值")
         standard_value = conclusions[element].get("标准赋值")
         basis = conclusions[element].get("依据") or "—"
         summary.append(f"{element}：报告 {reported} / 标准 {standard_value}（{basis}）")
-        try:
-            standard_number = int(standard_value)
-        except (TypeError, ValueError):
-            issues.append(
+        if type(standard_value) is not int or not 1 <= standard_value <= 5:
+            uncertain.append(
                 f"{element}：模型无法按细化指标判定应取赋值（{basis}）"
             )
             continue
+        standard_number = standard_value
         if standard_number != reported:
             issues.append(
                 f"{element}：报告赋值 {reported}，按标准应为 {standard_number}（{basis}）"
             )
 
     detail["要素结论"] = summary
+    detail["无法确认要素"] = uncertain
+    if uncertain and not issues:
+        return failed_result(
+            "DJ-01", uncertain, "部分要素无法按细化指标定档，需人工校核",
+            review_required=True, reason_code="model_response_invalid",
+            call_records=record, **detail,
+        )
     if issues:
         return failed_result(
             "DJ-01", issues, "三要素赋值与细化指标标准不符", call_records=record, **detail,

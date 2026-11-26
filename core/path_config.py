@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +55,15 @@ def soffice_candidates() -> list[Path]:
         values = [str(item).strip() for item in value if str(item).strip()]
     else:
         values = []
+    # Explicit executable overrides apply to every parser, including Word headers.
+    values = [os.environ[key] for key in ("LIBREOFFICE_PATH", "SOFFICE_PATH")
+              if os.environ.get(key)] + values
+    if sys.platform == "win32":
+        for key, fallback in (("ProgramFiles", "C:/Program Files"),
+                              ("ProgramFiles(x86)", "C:/Program Files (x86)")):
+            values.append(str(Path(os.environ.get(key, fallback)) / "LibreOffice/program/soffice.exe"))
+        if os.environ.get("LOCALAPPDATA"):
+            values.append(str(Path(os.environ["LOCALAPPDATA"]) / "Programs/LibreOffice/program/soffice.exe"))
     result: list[Path] = []
     for item in values:
         path = Path(item).expanduser()

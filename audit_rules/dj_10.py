@@ -30,7 +30,7 @@ _PROMPT_TEMPLATE = """你是电信网络与系统分类专家。请仅根据定�
 {catalog_tree}
 
 判定要求：
-1. 候选中可能不存在一致的字段。概述描述的系统无法对应任何字段或信息不足时，必须输出“是否一致”=false，其他匹配字段均为 null；不得强行选择。
+1. 候选中可能不存在一致的字段。概述描述的系统无法对应任何字段时输出“是否一致”=false；信息不足、无法判断时另返回“需人工校核”=true，其他匹配字段均为 null；不得强行选择。
 2. 能明确对应时，“是否一致”输出 true，并在网络类型、A类单元、B类单元三个层级中选择能被概述支持的最具体层级。
 3. 返回值必须逐字复制完整候选层级中的原名，并同时返回从网络类型到命中字段的完整父子路径。
 4. “匹配层级”只能是“网络类型”“A类单元”或“B类单元”。命中网络类型时A/B类单元为null；命中A类单元时B类单元为null；命中B类单元时三段路径均须填写。
@@ -133,13 +133,11 @@ def audit_dj_10(fields: Mapping[str, Any]) -> dict[str, Any]:
     if not overview:
         return failed_result("DJ-10", ["系统概述为空"], "无法判断：系统概述为空")
 
-    # 判定口径（2026-09 更新）：模型明确判断系统概述与《系统类型划分》
-    # 的系统分类一致时通过；不一致、输出不完整、参考标准缺失或模型故障
-    # 均不通过并说明理由。
+    # 一致且路径合法才通过；明确不一致判失败，信息或服务异常转人工。
     try:
         standard_text = load_reference("系统类型划分")
     except ReferenceDocumentMissingError as error:
-        return failed_result("DJ-10", [str(error)], "无法按《系统类型划分》分类：参考标准缺失")
+        return failed_result("DJ-10", [str(error)], "无法按《系统类型划分》分类：参考标准缺失", review_required=True, reason_code='reference_unavailable', )
 
     try:
         catalog_tree, known_paths = _catalog(standard_text)
@@ -148,12 +146,14 @@ def audit_dj_10(fields: Mapping[str, Any]) -> dict[str, Any]:
             "DJ-10",
             [str(error)],
             "无法按《系统类型划分》分类：候选层级无效",
+            review_required=True, reason_code="reference_unavailable",
         )
 
     prompt = _PROMPT_TEMPLATE.format(
         overview=overview[:20000],
         catalog_tree=catalog_tree,
     )
+    reply = None
     try:
         reply = _chat(prompt, max_tokens=512)
         payload = extract_json_object(reply.text)
@@ -162,10 +162,14 @@ def audit_dj_10(fields: Mapping[str, Any]) -> dict[str, Any]:
             "DJ-10",
             [f"模型调用失败：{error}"],
             "无法按《系统类型划分》分类：模型调用失败",
-            call_records=[call_record(prompt, error=error)],
+            call_records=[call_record(prompt, reply=reply, error=error)],
+            review_required=True, reason_code="model_unavailable",
         )
 
     record = [call_record(prompt, reply)]
+    if "需人工校核" in payload and type(payload["需人工校核"]) is not bool:
+        return failed_result("DJ-10", ["模型的需人工校核字段不是布尔值"], "模型结论格式异常，需人工校核",
+                             review_required=True, reason_code="model_response_invalid", call_records=record)
     belongs = payload.get("是否一致")
     selected_path = _selected_path(payload)
     selected_label = _selected_label(payload)
@@ -178,6 +182,10 @@ def audit_dj_10(fields: Mapping[str, Any]) -> dict[str, Any]:
         "匹配字段": selected_label,
         "模型依据": payload.get("判断依据"),
     }
+    if payload.get("需人工校核") is True:
+        return failed_result("DJ-10", [str(payload.get("判断依据") or "系统概述信息不足")],
+                             "系统概述信息不足，需人工校核", review_required=True,
+                             reason_code="insufficient_evidence", call_records=record, **detail)
     if not isinstance(belongs, bool):
         return failed_result(
             "DJ-10",
@@ -185,6 +193,7 @@ def audit_dj_10(fields: Mapping[str, Any]) -> dict[str, Any]:
             "模型未能明确判断系统概述的系统分类是否一致",
             call_records=record,
             **detail,
+            review_required=True, reason_code="model_response_invalid",
         )
 
     if not belongs:
@@ -197,6 +206,8 @@ def audit_dj_10(fields: Mapping[str, Any]) -> dict[str, Any]:
                 )
             ],
             "系统概述与《系统类型划分》的系统分类不一致",
+            review_required=payload.get("需人工校核") is True,
+            reason_code="insufficient_evidence" if payload.get("需人工校核") is True else "business_rule_failed",
             call_records=record,
             **detail,
         )
@@ -211,6 +222,7 @@ def audit_dj_10(fields: Mapping[str, Any]) -> dict[str, Any]:
             "模型判断结果与标准候选层级不一致",
             call_records=record,
             **detail,
+            review_required=True, reason_code="model_response_invalid",
         )
 
     matched_path = _selected_path_text(payload)

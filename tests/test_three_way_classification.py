@@ -86,14 +86,14 @@ class BatchThreeWayClassificationTests(unittest.TestCase):
                 runs["not-applicable"]["classification"], "not_applicable"
             )
             self.assertEqual(runs["missing"]["classification"], "failed")
-            self.assertEqual(runs["extraction-error"]["classification"], "failed")
+            self.assertEqual(runs["extraction-error"]["classification"], "needs_review")
             self.assertEqual(runs["execution-error"]["classification"], "failed")
             self.assertEqual(runs["missing"]["status"], "missing_document")
             self.assertEqual(runs["extraction-error"]["status"], "extraction_error")
             self.assertEqual(runs["execution-error"]["status"], "execution_error")
             self.assertEqual(
                 summary["audit_counts"],
-                {"passed": 1, "failed": 4, "not_applicable": 1},
+                {"passed": 1, "failed": 3, "not_applicable": 1, "needs_review": 1},
             )
 
             for unit, classification in (
@@ -113,7 +113,7 @@ class BatchThreeWayClassificationTests(unittest.TestCase):
             self.assertIn("[DJ-02] ❌ 不通过 | business-fail", terminal)
             self.assertIn("[DJ-02] ⏭️ 不适用 | not-applicable", terminal)
             self.assertIn("通过：1", terminal)
-            self.assertIn("不通过（含缺材料/异常）：4", terminal)
+            self.assertIn("不通过（含缺材料/异常）：3", terminal)
             self.assertIn("不适用：1", terminal)
 
     def test_all_not_applicable_batch_keeps_compatibility_boolean_true(self) -> None:

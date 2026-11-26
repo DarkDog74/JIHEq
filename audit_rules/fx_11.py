@@ -55,6 +55,7 @@ def audit_fx_11(fields: Mapping[str, Any]) -> dict[str, Any]:
 
     model_payload: dict[str, Any] = {}
     prompt = _PROMPT_TEMPLATE.format(section=section)
+    reply = None
     try:
         reply = _chat(prompt, max_tokens=1024)
         model_payload = extract_json_object(reply.text)
@@ -63,11 +64,27 @@ def audit_fx_11(fields: Mapping[str, Any]) -> dict[str, Any]:
             "FX-11",
             [f"模型调用失败：{error}"],
             "无法核对脆弱性识别覆盖：模型调用失败",
-            call_records=[call_record(prompt, error=error)],
+            call_records=[call_record(prompt, reply=reply, error=error)],
+            review_required=True, reason_code="model_unavailable",
         )
     call_records = [call_record(prompt, reply)]
 
-    for entry in model_payload.get("覆盖情况") or []:
+    entries = model_payload.get("覆盖情况")
+    if (not isinstance(entries, list) or len(entries) != len(_CATEGORIES)
+            or any(not isinstance(entry, Mapping) for entry in entries)
+            or any(not isinstance(entry.get("类别"), str) for entry in entries)
+            or {entry.get("类别") for entry in entries} != set(_CATEGORIES)
+            or any(type(entry.get("已覆盖")) is not bool for entry in entries)):
+        return failed_result("FX-11", ["模型覆盖情况缺失、重复或字段类型异常"],
+                             "模型未完整返回七类覆盖情况，需人工校核", review_required=True,
+                             reason_code="model_response_invalid", call_records=call_records)
+    if any(entry.get("已覆盖") is True and (not str(entry.get("证据") or "").strip()
+           or "".join(str(entry["证据"]).split()) not in "".join(section.split())) for entry in entries):
+        return failed_result("FX-11", ["模型引用的覆盖证据无法在章节原文中核实"],
+                             "模型证据无法核实，需人工校核", review_required=True,
+                             reason_code="model_response_invalid", call_records=call_records)
+
+    for entry in entries:
         if not isinstance(entry, Mapping):
             continue
         category = str(entry.get("类别") or "")

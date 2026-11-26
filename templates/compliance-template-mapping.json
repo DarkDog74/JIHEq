@@ -1,0 +1,1039 @@
+{
+  "schema_version": 2,
+  "policy": {
+    "priority": [
+      "B类专用表",
+      "A类专用表",
+      "顶层表"
+    ],
+    "match_by": "系统名称映射到评测表名称；名称不含统一年度前缀和扩展名",
+    "ancestor_fallback": "无专用表时，就近向上选择",
+    "parent_without_template": "要求选择具体单元，不任取子类模板",
+    "ambiguous_name": "重名对应不同表时，mappings设为null，按ambiguous_names中的系统类型区分",
+    "scope": "仅名称映射；尚未接入应用；表内检查项适用性未核验"
+  },
+  "aliases": {
+    "增值业务网－智能网": "智能网",
+    "5G多接入边缘计算平台": "5G边缘计算平台"
+  },
+  "summary": {
+    "template_names": 40,
+    "system_names": 140,
+    "mapped_names": 137,
+    "ambiguous_names": 1,
+    "requires_unit_selection": 2
+  },
+  "mappings": {
+    "固定通信网": "固定通信网",
+    "固定通信网本地网": "固定通信网",
+    "端局": "固定通信网",
+    "汇接局": "固定通信网",
+    "关口局": "固定通信网",
+    "固定通信网省内长途网": "固定通信网",
+    "固定通信网省际长途网（含国际长途网）": "固定通信网",
+    "移动通信网": "移动通信网",
+    "5G多接入边缘计算平台": "5G边缘计算平台",
+    "移动通信网电路域核心交换网": "移动通信网",
+    "移动通信网电路域长途网": "移动通信网",
+    "移动通信网分组域国际部分": "移动通信网",
+    "移动通信网分组域省核心交换网": "移动通信网",
+    "移动通信网分组域核心网": "移动通信网",
+    "5G核心网": "5G核心网",
+    "2/3/4G核心网": "移动通信网",
+    "移动通信网无线接入子系统": "移动通信网",
+    "GSM/GPRS/EDGE部分": "移动通信网",
+    "CDMA 1X部分": "移动通信网",
+    "TD-SCDMA部分": "移动通信网",
+    "WCDMA部分": "移动通信网",
+    "CDMA HRPD部分": "移动通信网",
+    "LTE部分": "移动通信网",
+    "5G部分": "移动通信网",
+    "增值业务网－消息网": "增值业务网－消息网",
+    "短消息网": "增值业务网－消息网",
+    "多媒体消息网": "增值业务网－消息网",
+    "消息网相关的信息服务单位系统": "增值业务网－消息网",
+    "增值业务网－智能网": "智能网",
+    "本地智能网": "智能网",
+    "省内智能网": "智能网",
+    "全国智能网": "智能网",
+    "接入网": "接入网",
+    "接入网本地网下不同区域": "接入网",
+    "公众无线局域网": "公众无线局域网",
+    "其他接入网": "接入网",
+    "传送网": "传送网",
+    "光传送网本地传送网": "传送网",
+    "光传送网骨干传送网": "传送网",
+    "光传送网国际传送网": "传送网",
+    "微波接力传送网省内传送网": "传送网",
+    "微波接力传送网省际传送网": "传送网",
+    "卫星传送网国内卫星传送网": "传送网",
+    "卫星传送网国际卫星传送网": "传送网",
+    "IP承载网": "IP承载网",
+    "IP承载网城域网": "IP承载网",
+    "IP承载网骨干网": "IP承载网",
+    "信令网": "信令网",
+    "省内信令网": "信令网",
+    "省际信令网（含国际信令网）": "信令网",
+    "同步网": "同步网",
+    "省内同步网": "同步网",
+    "省际骨干同步网": "同步网",
+    "骨干直联点": "骨干直联点",
+    "国家级互联网骨干直联点": "骨干直联点",
+    "支撑网": "支撑网",
+    "管理支撑系统": "支撑网",
+    "业务运营支撑系统": "支撑网",
+    "渠道支撑系统": "支撑网",
+    "客户关系管理系统": "支撑网",
+    "客户业务综合运营平台": "支撑网",
+    "业务增值综合运营平台": "支撑网",
+    "经营分析系统": "支撑网",
+    "合作伙伴关系管理系统": "支撑网",
+    "计费系统": "支撑网",
+    "业务支撑网网管系统": "支撑网",
+    "省内网管系统": "支撑网",
+    "全国网管系统": "支撑网",
+    "其它网管系统": "支撑网",
+    "DPI数据采集系统": "支撑网",
+    "非核心生产单元": "非核心生产单元",
+    "省公司办公系统": "非核心生产单元",
+    "集团公司办公系统": "非核心生产单元",
+    "省客服呼叫中心": "非核心生产单元",
+    "集团客服呼叫中心": "非核心生产单元",
+    "全国公司办公系统": "非核心生产单元",
+    "全国客服呼叫中心": "非核心生产单元",
+    "网上营业厅": "网上营业厅",
+    "省公司网上营业厅": "网上营业厅",
+    "集团公司网上营业厅": "网上营业厅",
+    "全国公司网上营业厅": "网上营业厅",
+    "域名服务系统": null,
+    "域名注册系统": "域名注册系统",
+    "域名解析系统": "域名解析系统",
+    "域名查询系统": "域名查询系统",
+    "互联网数据中心": "互联网数据中心",
+    "互联网接入服务系统": "互联网接入服务系统",
+    "互联网云服务平台": "互联网云服务平台",
+    "互联网公有云服务平台": "互联网云服务平台",
+    "互联网私有云服务平台": "互联网云服务平台",
+    "互联网混合云服务平台": "互联网云服务平台",
+    "互联网内容分发网络": "互联网内容分发网络",
+    "移动互联网联网应用": "移动互联网联网应用",
+    "内部运维类联网应用": "移动互联网联网应用",
+    "公众服务类联网应用": "移动互联网联网应用",
+    "集团客户服务类联网应用": "移动互联网联网应用",
+    "合作服务类联网应用（资产归属于运营商）": "移动互联网联网应用",
+    "移动定位系统": "移动定位系统",
+    "全国移动定位系统": "移动定位系统",
+    "省分定位接入接口系统": "移动定位系统",
+    "信息服务业务系统": "信息服务业务系统",
+    "门户综合网站系统": "信息服务业务系统",
+    "即时通信系统": "信息服务业务系统",
+    "信息社区服务系统": "信息服务业务系统",
+    "搜索系统": "信息服务业务系统",
+    "互联网网络交易系统": "互联网网络交易系统",
+    "邮件系统": "信息服务业务系统",
+    "移动互联网应用商店": "移动互联网应用商店",
+    "网络预约出租汽车服务平台": "网络预约出租汽车服务平台",
+    "校园信息服务管理系统": "信息服务业务系统",
+    "电话导航系统": "信息服务业务系统",
+    "公众号接口服务系统": "信息服务业务系统",
+    "网络产品安全漏洞收集平台": "信息服务业务系统",
+    "其他信息服务业务系统": "信息服务业务系统",
+    "人工智能平台": "信息服务业务系统",
+    "大模型平台": "信息服务业务系统",
+    "人工智能体": "信息服务业务系统",
+    "其他人工智能平台": "信息服务业务系统",
+    "WAP网关系统": null,
+    "省级WAP网关系统": "省级WAP网关系统",
+    "大数据平台": "大数据平台",
+    "集中化安全管理系统": "集中化安全管理系统",
+    "4A系统": "4A系统",
+    "安全管理中心": "集中化安全管理系统",
+    "互联网信息安全管理系统": "集中化安全管理系统",
+    "ICP/IP地址/域名备案管理系统": "集中化安全管理系统",
+    "网络安全态势感知系统": "集中化安全管理系统",
+    "防攻击平台": "集中化安全管理系统",
+    "流量清洗系统": "集中化安全管理系统",
+    "其他防攻击平台": "集中化安全管理系统",
+    "其他": null,
+    "IPTV平台": "IPTV平台",
+    "IPTV全国平台": "IPTV平台",
+    "IPTV省级平台": "IPTV平台",
+    "RCS融合通信平台": "RCS融合通信平台",
+    "融合网络": "融合网络",
+    "IMS": "融合网络",
+    "物联网平台": "物联网平台",
+    "工业互联网平台": "工业互联网平台",
+    "标识解析平台": "工业互联网平台"
+  },
+  "match_details": {
+    "固定通信网": {
+      "template_name": "固定通信网",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "固定通信网本地网": {
+      "template_name": "固定通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "端局": {
+      "template_name": "固定通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "汇接局": {
+      "template_name": "固定通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "关口局": {
+      "template_name": "固定通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "固定通信网省内长途网": {
+      "template_name": "固定通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "固定通信网省际长途网（含国际长途网）": {
+      "template_name": "固定通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "移动通信网": {
+      "template_name": "移动通信网",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "5G多接入边缘计算平台": {
+      "template_name": "5G边缘计算平台",
+      "status": "direct",
+      "match_kind": "alias",
+      "fallback_names": [
+        "移动通信网"
+      ]
+    },
+    "移动通信网电路域核心交换网": {
+      "template_name": "移动通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "移动通信网电路域长途网": {
+      "template_name": "移动通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "移动通信网分组域国际部分": {
+      "template_name": "移动通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "移动通信网分组域省核心交换网": {
+      "template_name": "移动通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "移动通信网分组域核心网": {
+      "template_name": "移动通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "5G核心网": {
+      "template_name": "5G核心网",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": [
+        "移动通信网"
+      ]
+    },
+    "2/3/4G核心网": {
+      "template_name": "移动通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "移动通信网无线接入子系统": {
+      "template_name": "移动通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "GSM/GPRS/EDGE部分": {
+      "template_name": "移动通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "CDMA 1X部分": {
+      "template_name": "移动通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "TD-SCDMA部分": {
+      "template_name": "移动通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "WCDMA部分": {
+      "template_name": "移动通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "CDMA HRPD部分": {
+      "template_name": "移动通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "LTE部分": {
+      "template_name": "移动通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "5G部分": {
+      "template_name": "移动通信网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "增值业务网－消息网": {
+      "template_name": "增值业务网－消息网",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "短消息网": {
+      "template_name": "增值业务网－消息网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "多媒体消息网": {
+      "template_name": "增值业务网－消息网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "消息网相关的信息服务单位系统": {
+      "template_name": "增值业务网－消息网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "增值业务网－智能网": {
+      "template_name": "智能网",
+      "status": "direct",
+      "match_kind": "alias",
+      "fallback_names": []
+    },
+    "本地智能网": {
+      "template_name": "智能网",
+      "status": "ancestor_fallback",
+      "match_kind": "alias",
+      "fallback_names": []
+    },
+    "省内智能网": {
+      "template_name": "智能网",
+      "status": "ancestor_fallback",
+      "match_kind": "alias",
+      "fallback_names": []
+    },
+    "全国智能网": {
+      "template_name": "智能网",
+      "status": "ancestor_fallback",
+      "match_kind": "alias",
+      "fallback_names": []
+    },
+    "接入网": {
+      "template_name": "接入网",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "接入网本地网下不同区域": {
+      "template_name": "接入网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "公众无线局域网": {
+      "template_name": "公众无线局域网",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": [
+        "接入网"
+      ]
+    },
+    "其他接入网": {
+      "template_name": "接入网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "传送网": {
+      "template_name": "传送网",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "光传送网本地传送网": {
+      "template_name": "传送网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "光传送网骨干传送网": {
+      "template_name": "传送网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "光传送网国际传送网": {
+      "template_name": "传送网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "微波接力传送网省内传送网": {
+      "template_name": "传送网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "微波接力传送网省际传送网": {
+      "template_name": "传送网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "卫星传送网国内卫星传送网": {
+      "template_name": "传送网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "卫星传送网国际卫星传送网": {
+      "template_name": "传送网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "IP承载网": {
+      "template_name": "IP承载网",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "IP承载网城域网": {
+      "template_name": "IP承载网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "IP承载网骨干网": {
+      "template_name": "IP承载网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "信令网": {
+      "template_name": "信令网",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "省内信令网": {
+      "template_name": "信令网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "省际信令网（含国际信令网）": {
+      "template_name": "信令网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "同步网": {
+      "template_name": "同步网",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "省内同步网": {
+      "template_name": "同步网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "省际骨干同步网": {
+      "template_name": "同步网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "骨干直联点": {
+      "template_name": "骨干直联点",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "国家级互联网骨干直联点": {
+      "template_name": "骨干直联点",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "支撑网": {
+      "template_name": "支撑网",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "管理支撑系统": {
+      "template_name": "支撑网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "业务运营支撑系统": {
+      "template_name": "支撑网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "渠道支撑系统": {
+      "template_name": "支撑网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "客户关系管理系统": {
+      "template_name": "支撑网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "客户业务综合运营平台": {
+      "template_name": "支撑网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "业务增值综合运营平台": {
+      "template_name": "支撑网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "经营分析系统": {
+      "template_name": "支撑网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "合作伙伴关系管理系统": {
+      "template_name": "支撑网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "计费系统": {
+      "template_name": "支撑网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "业务支撑网网管系统": {
+      "template_name": "支撑网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "省内网管系统": {
+      "template_name": "支撑网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "全国网管系统": {
+      "template_name": "支撑网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "其它网管系统": {
+      "template_name": "支撑网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "DPI数据采集系统": {
+      "template_name": "支撑网",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "非核心生产单元": {
+      "template_name": "非核心生产单元",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "省公司办公系统": {
+      "template_name": "非核心生产单元",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "集团公司办公系统": {
+      "template_name": "非核心生产单元",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "省客服呼叫中心": {
+      "template_name": "非核心生产单元",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "集团客服呼叫中心": {
+      "template_name": "非核心生产单元",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "全国公司办公系统": {
+      "template_name": "非核心生产单元",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "全国客服呼叫中心": {
+      "template_name": "非核心生产单元",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "网上营业厅": {
+      "template_name": "网上营业厅",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "省公司网上营业厅": {
+      "template_name": "网上营业厅",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "集团公司网上营业厅": {
+      "template_name": "网上营业厅",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "全国公司网上营业厅": {
+      "template_name": "网上营业厅",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "域名服务系统": {
+      "template_name": null,
+      "status": "requires_unit_selection",
+      "match_kind": null,
+      "fallback_names": []
+    },
+    "域名注册系统": {
+      "template_name": "域名注册系统",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "域名解析系统": {
+      "template_name": "域名解析系统",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "域名查询系统": {
+      "template_name": "域名查询系统",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "互联网数据中心": {
+      "template_name": "互联网数据中心",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "互联网接入服务系统": {
+      "template_name": "互联网接入服务系统",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "互联网云服务平台": {
+      "template_name": "互联网云服务平台",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "互联网公有云服务平台": {
+      "template_name": "互联网云服务平台",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "互联网私有云服务平台": {
+      "template_name": "互联网云服务平台",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "互联网混合云服务平台": {
+      "template_name": "互联网云服务平台",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "互联网内容分发网络": {
+      "template_name": "互联网内容分发网络",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "移动互联网联网应用": {
+      "template_name": "移动互联网联网应用",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "内部运维类联网应用": {
+      "template_name": "移动互联网联网应用",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "公众服务类联网应用": {
+      "template_name": "移动互联网联网应用",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "集团客户服务类联网应用": {
+      "template_name": "移动互联网联网应用",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "合作服务类联网应用（资产归属于运营商）": {
+      "template_name": "移动互联网联网应用",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "移动定位系统": {
+      "template_name": "移动定位系统",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "全国移动定位系统": {
+      "template_name": "移动定位系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "省分定位接入接口系统": {
+      "template_name": "移动定位系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "信息服务业务系统": {
+      "template_name": "信息服务业务系统",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "门户综合网站系统": {
+      "template_name": "信息服务业务系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "即时通信系统": {
+      "template_name": "信息服务业务系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "信息社区服务系统": {
+      "template_name": "信息服务业务系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "搜索系统": {
+      "template_name": "信息服务业务系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "互联网网络交易系统": {
+      "template_name": "互联网网络交易系统",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": [
+        "信息服务业务系统"
+      ]
+    },
+    "邮件系统": {
+      "template_name": "信息服务业务系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "移动互联网应用商店": {
+      "template_name": "移动互联网应用商店",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": [
+        "信息服务业务系统"
+      ]
+    },
+    "网络预约出租汽车服务平台": {
+      "template_name": "网络预约出租汽车服务平台",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": [
+        "信息服务业务系统"
+      ]
+    },
+    "校园信息服务管理系统": {
+      "template_name": "信息服务业务系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "电话导航系统": {
+      "template_name": "信息服务业务系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "公众号接口服务系统": {
+      "template_name": "信息服务业务系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "网络产品安全漏洞收集平台": {
+      "template_name": "信息服务业务系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "其他信息服务业务系统": {
+      "template_name": "信息服务业务系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "人工智能平台": {
+      "template_name": "信息服务业务系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "大模型平台": {
+      "template_name": "信息服务业务系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "人工智能体": {
+      "template_name": "信息服务业务系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "其他人工智能平台": {
+      "template_name": "信息服务业务系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "WAP网关系统": {
+      "template_name": null,
+      "status": "requires_unit_selection",
+      "match_kind": null,
+      "fallback_names": []
+    },
+    "省级WAP网关系统": {
+      "template_name": "省级WAP网关系统",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "大数据平台": {
+      "template_name": "大数据平台",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "集中化安全管理系统": {
+      "template_name": "集中化安全管理系统",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "4A系统": {
+      "template_name": "4A系统",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": [
+        "集中化安全管理系统"
+      ]
+    },
+    "安全管理中心": {
+      "template_name": "集中化安全管理系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "互联网信息安全管理系统": {
+      "template_name": "集中化安全管理系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "ICP/IP地址/域名备案管理系统": {
+      "template_name": "集中化安全管理系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "网络安全态势感知系统": {
+      "template_name": "集中化安全管理系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "防攻击平台": {
+      "template_name": "集中化安全管理系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "流量清洗系统": {
+      "template_name": "集中化安全管理系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "其他防攻击平台": {
+      "template_name": "集中化安全管理系统",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "IPTV平台": {
+      "template_name": "IPTV平台",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "IPTV全国平台": {
+      "template_name": "IPTV平台",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "IPTV省级平台": {
+      "template_name": "IPTV平台",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "RCS融合通信平台": {
+      "template_name": "RCS融合通信平台",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "融合网络": {
+      "template_name": "融合网络",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "IMS": {
+      "template_name": "融合网络",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "物联网平台": {
+      "template_name": "物联网平台",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "工业互联网平台": {
+      "template_name": "工业互联网平台",
+      "status": "direct",
+      "match_kind": "exact",
+      "fallback_names": []
+    },
+    "标识解析平台": {
+      "template_name": "工业互联网平台",
+      "status": "ancestor_fallback",
+      "match_kind": "exact",
+      "fallback_names": []
+    }
+  },
+  "ambiguous_names": {
+    "其他": [
+      {
+        "system_type": "集中化安全管理系统",
+        "template_name": "集中化安全管理系统",
+        "status": "ancestor_fallback",
+        "match_kind": "exact",
+        "fallback_names": []
+      },
+      {
+        "system_type": "其他",
+        "template_name": "其他",
+        "status": "direct",
+        "match_kind": "exact",
+        "fallback_names": []
+      }
+    ]
+  },
+  "unmapped_template_names": [
+    "信息安全管理平台"
+  ]
+}

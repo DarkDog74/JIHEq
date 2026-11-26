@@ -100,6 +100,8 @@ class Database:
                 db.execute("ALTER TABLE systems_auth RENAME TO systems")
             if "owner_user_id" not in {row[1] for row in db.execute("PRAGMA table_info(jobs)")}:
                 db.execute("ALTER TABLE jobs ADD COLUMN owner_user_id TEXT")
+            if "audit_item_ids" not in {row[1] for row in db.execute("PRAGMA table_info(jobs)")}:
+                db.execute("ALTER TABLE jobs ADD COLUMN audit_item_ids TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS idx_system_owner ON systems(owner_user_id)")
             db.execute("CREATE INDEX IF NOT EXISTS idx_job_owner ON jobs(owner_user_id)")
             db.execute(
@@ -155,6 +157,60 @@ class Database:
         with self.connect() as db:
             return self._row(db.execute("SELECT * FROM systems WHERE id = ?", (system_id,)).fetchone())
 
+    def list_job_history(self, owner_user_id: str, *, limit: int = 20, offset: int = 0,
+                         search: str = "") -> dict[str, object]:
+        where = "j.owner_user_id = ? AND s.owner_user_id = ?"
+        params: list[object] = [owner_user_id, owner_user_id]
+        if search:
+            # instr treats %, _ and quotes as literal search characters.
+            where += " AND (instr(lower(s.display_name), lower(?)) > 0 OR instr(lower(j.id), lower(?)) > 0)"
+            params.extend([search, search])
+        with self.connect() as db:
+            total = db.execute(f"SELECT count(*) FROM jobs j JOIN systems s ON s.id=j.system_id WHERE {where}", params).fetchone()[0]
+            rows = db.execute(f"""SELECT j.*, s.display_name, s.department
+                FROM jobs j JOIN systems s ON s.id=j.system_id WHERE {where}
+                ORDER BY j.created_at DESC, j.rowid DESC LIMIT ? OFFSET ?""", [*params, limit, offset]).fetchall()
+        return {"items": [dict(row) for row in rows], "total": total, "limit": limit, "offset": offset}
+
+    def latest_completed_job(self, system_id: str) -> dict[str, object] | None:
+        with self.connect() as db:
+            return self._row(db.execute("""SELECT * FROM jobs WHERE system_id=?
+                AND status IN ('completed','completed_with_errors')
+                ORDER BY created_at DESC, rowid DESC LIMIT 1""", (system_id,)).fetchone())
+
+    def archive_completed_result(self, job_id: str, result_path: Path) -> None:
+        # Archiving must not change the historical completion timestamp.
+        with self.connect() as db:
+            db.execute("UPDATE jobs SET result_path=? WHERE id=? AND status IN ('completed','completed_with_errors')",
+                       (str(result_path), job_id))
+
+    def publish_job_result(self, job_id: str, result_path: Path, *, status: str,
+                           message: str, recover_failed: bool = False) -> dict[str, object]:
+        """Atomically publish a completed snapshot without renaming old directories."""
+        if status not in {"completed", "completed_with_errors"}:
+            raise ValueError("无效的完成状态")
+        timestamp = now_iso()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            job = db.execute("SELECT rowid AS sequence, * FROM jobs WHERE id=?", (job_id,)).fetchone()
+            allowed = {"queued", "running"} | ({"failed"} if recover_failed else set())
+            if not job or job["status"] not in allowed:
+                raise RuntimeError("任务已结束或已取消，不能发布结果")
+            newer = db.execute("""SELECT 1 FROM jobs WHERE system_id=?
+                AND status IN ('completed','completed_with_errors')
+                AND (created_at>? OR (created_at=? AND rowid>?)) LIMIT 1""",
+                (job["system_id"], job["created_at"], job["created_at"], job["sequence"])).fetchone()
+            if newer:
+                raise RuntimeError("已有更新的完成任务，不能覆盖最新结果")
+            updated = db.execute("UPDATE systems SET output_dir=?, updated_at=? WHERE id=?",
+                                 (str(result_path.parent), timestamp, job["system_id"]))
+            if not updated.rowcount:
+                raise RuntimeError("系统记录不存在")
+            db.execute("""UPDATE jobs SET status=?,stage='completed',progress=1,message=?,
+                result_path=?,error=NULL,updated_at=? WHERE id=?""",
+                (status, message, str(result_path), timestamp, job_id))
+        return self.get_job(job_id) or {}
+
     def create_job(self, job: dict[str, object]) -> dict[str, object]:
         timestamp = now_iso()
         with self.connect() as db:
@@ -165,15 +221,15 @@ class Database:
                 """
                 INSERT INTO jobs(
                     id, system_id, source_path, status, stage, progress, message,
-                    pid, result_path, error, created_at, updated_at, owner_user_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    pid, result_path, error, created_at, updated_at, owner_user_id, audit_item_ids
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     job["id"], job["system_id"], job["source_path"],
                     job.get("status", "queued"), job.get("stage", "queued"),
                     job.get("progress", 0), job.get("message", "等待执行"),
                     job.get("pid"), job.get("result_path"), job.get("error"),
-                    timestamp, timestamp, job.get("owner_user_id"),
+                    timestamp, timestamp, job.get("owner_user_id"), job.get("audit_item_ids"),
                 ),
             )
         return self.get_job(str(job["id"])) or job

@@ -16,13 +16,13 @@ class ZIC03RuleTests(unittest.TestCase):
             {
                 "资产记录行数": 2,
                 "不完整资产记录": [
-                    {"资产清单行号": 2, "Markdown行号": 4, "缺失字段": ["映射IP", "域名"]}
+                    {"资产清单行号": 2, "Markdown行号": 4, "缺失字段": ["资产IP", "责任人"]}
                 ],
             }
         )
         self.assertFalse(result["passed"])
         self.assertEqual(result["missing_cell_count"], 2)
-        self.assertEqual(result["issues"], ["资产清单第2行缺少：映射IP、域名"])
+        self.assertEqual(result["issues"], ["资产清单第2行缺少：资产IP、责任人"])
 
 
 if __name__ == "__main__":

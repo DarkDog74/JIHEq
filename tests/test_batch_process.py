@@ -673,14 +673,14 @@ class BatchProcessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "测试集"
             unit = make_unit(root, "部门A", "系统1")
-            (unit / "资产清单.md").write_text(ZIC02_INVENTORY, encoding="utf-8")
+            (unit / "资产清单.md").write_text(ZIC02_INVENTORY.replace("虚拟机", "非标准测试资产"), encoding="utf-8")
             output = Path(directory) / "output"
 
             summary = run_batch(dataset_dir=root, item_id="ZIC-02", output_dir=output)
 
             terminal_output = format_batch_summary(summary, output)
             self.assertIn("资产类型行数=3 | 非标准类型=2", terminal_output)
-            self.assertIn("非标准类型：虚拟机×2", terminal_output)
+            self.assertIn("非标准类型：非标准测试资产×2", terminal_output)
             self.assertNotIn("资产清单第2行", terminal_output)
 
     def test_fx_08_checks_asset_assignment_table_in_batch(self) -> None:

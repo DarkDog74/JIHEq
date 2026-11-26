@@ -91,7 +91,7 @@ class YLP01BatchTests(unittest.TestCase):
             )
             self.assertEqual(
                 summary["audit_counts"],
-                {"passed": 1, "failed": 4, "not_applicable": 0},
+                {"passed": 1, "failed": 3, "not_applicable": 0, "needs_review": 1},
             )
             runs = {record["unit"]: record for record in summary["runs"]}
             self.assertTrue(runs["pass"]["audit_passed"])

@@ -2,6 +2,8 @@ export type AuditStatus =
   | 'passed'
   | 'failed'
   | 'not_applicable'
+  | 'skipped'
+  | 'needs_review'
 
 export type AiNarrationStatus =
   | 'pending'
@@ -120,6 +122,7 @@ export interface AuditItem {
   status: AuditStatus
   reason_code?: string
   message: string
+  check_scope?: { label: string; description: string }
   source_documents: string[]
   issues: string[]
   extracted_summary: ExtractedSummaryEntry[]
@@ -157,6 +160,7 @@ export interface AuditSummary {
     item_count: number
     counts: Record<string, number>
     items: AuditItem[]
+    material_checks?: { material: string; status: string; message: string; files: string[]; affected_items: string[]; blocked_items: string[] }[]
   }
 }
 

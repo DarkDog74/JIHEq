@@ -87,7 +87,7 @@ class DJ01RuleTests(unittest.TestCase):
         ):
             result = rule_mod.audit_dj_01(FIELDS)
         self.assertFalse(result["passed"])
-        self.assertNotIn("review_required", result)
+        self.assertIs(result.get("review_required"), True)
         self.assertIn("未配置", result["issues"][0])
         self.assertIn("提示词", result["模型调用记录"][0])
 

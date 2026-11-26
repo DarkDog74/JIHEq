@@ -18,7 +18,7 @@ class ZIC03ExtractorTests(unittest.TestCase):
         self.assertEqual(result["资产记录行数"], 2)
         self.assertEqual(
             result["不完整资产记录"],
-            [{"资产清单行号": 2, "Markdown行号": 4, "缺失字段": ["映射IP", "责任人"]}],
+            [{"资产清单行号": 2, "Markdown行号": 4, "缺失字段": ["责任人"]}],
         )
 
     def test_ignores_other_tables_and_completely_blank_asset_rows(self) -> None:

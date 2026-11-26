@@ -374,6 +374,7 @@ class AuditItemCallbackTests(unittest.TestCase):
                 }
             )
             with (
+                patch("platform_app.material_checks.check_materials", return_value=([], {})),
                 patch("platform_app.audit_service.paired_item_ids", return_value=["TEST-01"]),
                 patch("platform_app.audit_service.audit_item_name", return_value="测试项"),
                 patch("platform_app.audit_service.get_extractor_spec", return_value=extractor),
@@ -393,40 +394,17 @@ class AuditItemCallbackTests(unittest.TestCase):
         self.assertEqual(summary["items"][0]["status"], "not_applicable")
         self.assertEqual(summary["items"][0]["ai_narration"]["status"], "completed")
 
-    def test_missing_document_still_calls_llm_before_completion(self) -> None:
-        callback = Mock(
-            return_value={"status": "completed", "text": "缺失材料已由LLM说明"}
-        )
-        missing = RequiredDocumentNotFoundError(
-            "缺少定级报告", requirement="定级报告"
-        )
+    def test_missing_document_skips_llm_before_completion(self) -> None:
+        callback = Mock()
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             parsed = root / "parsed"
             parsed.mkdir()
-            with (
-                patch("platform_app.audit_service.paired_item_ids", return_value=["TEST-01"]),
-                patch("platform_app.audit_service.audit_item_name", return_value="测试项"),
-                patch("platform_app.audit_service.get_extractor_spec", return_value=object()),
-                patch("platform_app.audit_service.select_input_documents", side_effect=missing),
-            ):
-                summary = run_unit_audits(
-                    parsed,
-                    root / "audits",
-                    on_item_ready=callback,
-                )
-
-        callback.assert_called_once()
-        callback_payload = callback.call_args.args[0]
-        self.assertEqual(
-            callback_payload["normalized"]["reason_code"],
-            "missing_document",
-        )
+            summary = run_unit_audits(parsed, root / "audits", item_ids=["ZIC-02"], on_item_ready=callback)
+        callback.assert_not_called()
         self.assertEqual(summary["items"][0]["reason_code"], "missing_document")
-        self.assertEqual(
-            summary["items"][0]["ai_narration"]["status"],
-            "completed",
-        )
+        self.assertEqual(summary["items"][0]["status"], "skipped")
+        self.assertEqual(summary["items"][0]["ai_narration"]["status"], "skipped")
 
     def test_callback_failure_does_not_change_fixed_rule_status(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -440,6 +418,7 @@ class AuditItemCallbackTests(unittest.TestCase):
                 rule=lambda _: {"passed": True, "message": "固定结论通过", "issues": []}
             )
             with (
+                patch("platform_app.material_checks.check_materials", return_value=([], {})),
                 patch("platform_app.audit_service.paired_item_ids", return_value=["TEST-01"]),
                 patch("platform_app.audit_service.audit_item_name", return_value="测试项"),
                 patch("platform_app.audit_service.get_extractor_spec", return_value=extractor),

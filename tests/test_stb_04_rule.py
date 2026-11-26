@@ -70,7 +70,7 @@ class STB04RuleTests(unittest.TestCase):
         ):
             result = rule_mod.audit_stb_04(_text_fields())
         self.assertFalse(result["passed"])
-        self.assertNotIn("review_required", result)
+        self.assertTrue(result["review_required"])
         self.assertIn("无图片", result["message"])
         self.assertNotIn("模型调用记录", result)
 
@@ -101,7 +101,7 @@ class STB04RuleTests(unittest.TestCase):
         self.assertEqual(len(vision.call_args.args[1]), 2)
         self.assertIn("自动截取并放大", vision.call_args.args[0])
         self.assertEqual(result["印章放大图数量"], 1)
-        self.assertIn("网管中心", result["message"])
+        self.assertIn("已盖章", result["message"])
 
     def test_no_seal_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -121,7 +121,7 @@ class STB04RuleTests(unittest.TestCase):
         self.assertNotIn("review_required", result)
         self.assertIn("未见", result["issues"][0])
 
-    def test_any_red_seal_does_not_pass_without_management_center_text(self) -> None:
+    def test_stamp_passes_without_management_center_text(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(
                 rule_mod,
@@ -137,7 +137,7 @@ class STB04RuleTests(unittest.TestCase):
             ):
                 result = rule_mod.audit_stb_04(_image_fields(tmp))
 
-        self.assertFalse(result["passed"])
+        self.assertTrue(result["passed"])
         self.assertIs(result["发现红色印章"], True)
         self.assertEqual(result["红色印文"], "中国移动通信集团浙江有限公司")
 
@@ -150,7 +150,7 @@ class STB04RuleTests(unittest.TestCase):
             ):
                 result = rule_mod.audit_stb_04(_image_fields(tmp))
         self.assertFalse(result["passed"])
-        self.assertNotIn("review_required", result)
+        self.assertTrue(result["review_required"])
         self.assertIn("视觉模型未配置", result["模型调用记录"][0]["错误"])
 
     def test_staged_image_expired_fails(self) -> None:

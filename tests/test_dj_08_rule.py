@@ -59,7 +59,7 @@ class DJ08RuleTests(unittest.TestCase):
         with patch.object(topology_support, "_chat_with_images", return_value=reply):
             result = rule_mod.audit_dj_08(FIELDS)
         self.assertFalse(result["passed"])
-        self.assertNotIn("review_required", result)
+        self.assertIs(result.get("review_required"), True)
         self.assertIn("未能识别到任何 IP", result["message"])
 
     def test_model_error_fails_with_records_kept(self) -> None:
@@ -70,7 +70,7 @@ class DJ08RuleTests(unittest.TestCase):
         ):
             result = rule_mod.audit_dj_08(FIELDS)
         self.assertFalse(result["passed"])
-        self.assertNotIn("review_required", result)
+        self.assertIs(result.get("review_required"), True)
         records = result["模型调用记录"]
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["提示词"], build_topology_prompt(1))
@@ -124,7 +124,7 @@ class DJ08RuleTests(unittest.TestCase):
             with patch.object(config_mod, "OUTPUT_ROOT", Path(tmp)):
                 result = rule_mod.audit_dj_08(fields)
         self.assertFalse(result["passed"])
-        self.assertNotIn("review_required", result)
+        self.assertIs(result.get("review_required"), True)
         self.assertIn("staged 图片路径已失效", result["issues"][0])
 
 

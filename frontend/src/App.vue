@@ -2,6 +2,14 @@
 import * as echarts from 'echarts'
 import { animate, stagger } from 'motion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import AgentDemo from './AgentDemo.vue'
+import ReportGeneration from './ReportGeneration.vue'
+import FilingInformation from './FilingInformation.vue'
+import ComplianceAssessment from './ComplianceAssessment.vue'
+import ThreeSyncReport from './ThreeSyncReport.vue'
+import AuditItemSettings from './AuditItemSettings.vue'
+import './audit-history.css'
+import './material-checks.css'
 import type {
   AiNarration,
   AiStreamEvent,
@@ -22,7 +30,7 @@ const emit = defineEmits<{ logout: []; unauthorized: [] }>()
 const lifecycle = new AbortController()
 const jobStorageKey = `audit-current-job:${props.user.id}`
 
-type View = 'home' | 'running' | 'results' | 'settings'
+type View = 'home' | 'history' | 'audit-config' | 'running' | 'results' | 'settings' | 'generation' | 'filing' | 'compliance' | 'three-sync' | 'agent'
 type LiveAiStatus = 'pending' | 'streaming' | 'completed' | 'failed' | 'skipped' | 'program'
 type LiveItemKind = 'pending' | 'ai' | 'program'
 type LiveAiItem = {
@@ -45,7 +53,7 @@ type LiveAiItem = {
 }
 
 const statusLabels: Record<string, string> = {
-  passed: '通过', failed: '不通过', not_applicable: '不适用',
+  passed: '通过', failed: '不通过', not_applicable: '不适用', skipped: '未执行', needs_review: '需人工校核',
 }
 const auditGroupLabels: Record<string, string> = {
   BEAN: '备案信息表',
@@ -56,10 +64,43 @@ const auditGroupLabels: Record<string, string> = {
   ZIC: '资产清单',
   ZM: '证明材料',
 }
-const view = ref<View>('home')
+const view = ref<View>(window.location.hash === '#history' ? 'history' : window.location.hash === '#three-sync' ? 'three-sync' : window.location.hash === '#compliance' ? 'compliance' : window.location.hash === '#agent' ? 'agent' : window.location.hash === '#filing' ? 'filing' : window.location.hash === '#generation' ? 'generation' : 'home')
+const lastGenerationView = ref<'generation' | 'filing' | 'compliance' | 'three-sync'>(view.value === 'three-sync' ? 'three-sync' : view.value === 'compliance' ? 'compliance' : view.value === 'filing' ? 'filing' : 'generation')
+const generationEditor = ref<InstanceType<typeof ReportGeneration> | null>(null)
+const filingEditor = ref<InstanceType<typeof FilingInformation> | null>(null)
+const complianceEditor = ref<InstanceType<typeof ComplianceAssessment> | null>(null)
+const threeSyncEditor = ref<InstanceType<typeof ThreeSyncReport> | null>(null)
+function switchFeature(target: 'home' | 'history' | 'audit-config' | 'generation' | 'filing' | 'compliance' | 'three-sync' | 'agent') {
+  if (view.value === target) return
+  if (view.value === 'generation' && generationEditor.value?.hasUnsavedChanges()
+      && !window.confirm('报告有未保存修改，是否离开？')) return
+  if (view.value === 'filing' && filingEditor.value?.hasUnsavedChanges()
+      && !window.confirm('备案信息表有未保存修改，是否离开？')) return
+  if (view.value === 'compliance' && complianceEditor.value?.hasUnsavedChanges()
+      && !window.confirm('符合性评测表有未保存修改，是否离开？')) return
+  if (view.value === 'three-sync' && threeSyncEditor.value?.hasUnsavedChanges()
+      && !window.confirm('三同步报告有未保存修改，是否离开？')) return
+  view.value = target
+  if (target === 'audit-config') { window.history.replaceState(null, '', '#audit-config'); return }
+  if (target === 'generation' || target === 'filing' || target === 'compliance' || target === 'three-sync') lastGenerationView.value = target
+  window.history.replaceState(null, '', target === 'history' ? '#history' : target === 'three-sync' ? '#three-sync' : target === 'compliance' ? '#compliance' : target === 'agent' ? '#agent' : target === 'generation' ? '#generation' : target === 'filing' ? '#filing' : window.location.pathname)
+}
 const sourcePath = ref('')
 const preview = ref<SourcePreview | null>(null)
 const recentSystems = ref<Record<string, string>[]>([])
+type HistoryRecord = Job & { display_name: string; created_at: string; result_available: boolean; result_message: string }
+const historyItems = ref<HistoryRecord[]>([])
+const historyTotal = ref(0)
+const historyOffset = ref(0)
+const historyLimit = 20
+const historySearch = ref('')
+const historyQuery = ref('')
+const historyLoading = ref(false)
+const historyError = ref('')
+const historyOpening = ref('')
+const resultJobId = ref('')
+let historyRequest = 0
+const jobStatusLabels: Record<string, string> = { queued: '等待中', running: '处理中', cancelling: '取消中', completed: '已完成', completed_with_errors: '完成但有技术异常', failed: '执行失败', cancelled: '已取消' }
 const validating = ref(false)
 // 从用户自己的电脑上传文件夹。
 // 浏览器把选中目录下的每个文件连同 webkitRelativePath 逐个传上来，
@@ -139,7 +180,7 @@ function onExtraExampleChange(event: Event) {
   if (example) modelForm.value.extra_body = example.value
   select.value = ''
 }
-const modelSuggestions = ref(['glm-5v-turbo', 'glm-5.3-flash'])
+const modelSuggestions = ref(['zhanlu/deepseek-v4.1-flash', 'glm-5v-turbo', 'glm-5.3-flash'])
 const modelApiKeySet = ref(false)
 const modelApiKeyMasked = ref('')
 const showKey = ref(false)
@@ -257,6 +298,43 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 async function loadRecent() {
   recentSystems.value = await api<Record<string, string>[]>('/api/systems').catch(() => [])
+}
+
+async function loadHistory(offset = 0) {
+  const request = ++historyRequest
+  historyLoading.value = true
+  historyError.value = ''
+  try {
+    const query = new URLSearchParams({ limit: String(historyLimit), offset: String(offset), search: historyQuery.value })
+    const page = await api<{ items: HistoryRecord[]; total: number }>(`/api/history?${query}`)
+    if (request !== historyRequest) return
+    historyItems.value = page.items; historyTotal.value = page.total; historyOffset.value = offset
+  } catch (e) {
+    if (request === historyRequest) historyError.value = (e as Error).message
+  } finally { if (request === historyRequest) historyLoading.value = false }
+}
+
+function enterHistory() {
+  switchFeature('history')
+  if (view.value === 'history') void loadHistory(historyOffset.value)
+}
+
+function searchHistory() {
+  historyQuery.value = historySearch.value.trim()
+  void loadHistory(0)
+}
+
+async function openHistory(record: HistoryRecord) {
+  historyOpening.value = record.id; historyError.value = ''
+  try { await loadSummary(record.system_id, record.id) }
+  catch (e) { historyError.value = (e as Error).message }
+  finally { historyOpening.value = '' }
+}
+
+async function openRecentResult(system: Record<string, string>) {
+  error.value = ''
+  try { await loadSummary(system.id) }
+  catch (e) { error.value = (e as Error).message }
 }
 
 async function loadHealth() {
@@ -870,8 +948,12 @@ async function cancelJob() {
   events?.close(); if (pollTimer) window.clearInterval(pollTimer); pollTimer = null
 }
 
-async function loadSummary(systemId: string) {
-  summary.value = await api<AuditSummary>(`/api/systems/${systemId}/summary`)
+async function loadSummary(systemId: string, historicalJobId = '') {
+  const data = await api<AuditSummary>(historicalJobId ? `/api/jobs/${historicalJobId}/summary` : `/api/systems/${systemId}/summary`)
+  resultJobId.value = historicalJobId
+  selectedItem.value = null; selectedDetail.value = null
+  search.value = ''; statusFilter.value = ''; groupFilter.value = ''
+  summary.value = data
   view.value = 'results'
   await nextTick(); renderChart()
   animate('.metric-card', { opacity: [0, 1], y: [18, 0] }, { duration: .5, delay: stagger(.06) })
@@ -884,6 +966,8 @@ function renderChart() {
     { value: count('passed'), name: '通过', itemStyle: { color: '#18a873' } },
     { value: count('failed'), name: '不通过', itemStyle: { color: '#e84f63' } },
     { value: notApplicableCount.value, name: '不适用', itemStyle: { color: '#e1a12d' } },
+    { value: count('skipped'), name: '未执行', itemStyle: { color: '#94a3b8' } },
+    { value: count('needs_review'), name: '需人工校核', itemStyle: { color: '#c78213' } },
   ]
   chart.setOption({
     backgroundColor: 'transparent', tooltip: { trigger: 'item', backgroundColor: '#ffffff', borderColor: '#dce5f0', textStyle: { color: '#223047' }, extraCssText: 'box-shadow:0 12px 30px rgba(30,64,110,.14);border-radius:10px;' },
@@ -896,7 +980,7 @@ function renderChart() {
 
 async function openDetail(item: AuditItem) {
   selectedItem.value = item; selectedDetail.value = null; detailLoading.value = true
-  try { selectedDetail.value = await api<AuditDetail>(`/api/systems/${summary.value!.system.id}/audits/${item.item_id}`) }
+  try { selectedDetail.value = await api<AuditDetail>(resultJobId.value ? `/api/jobs/${resultJobId.value}/audits/${item.item_id}` : `/api/systems/${summary.value!.system.id}/audits/${item.item_id}`) }
   catch (caught) { selectedDetail.value = { error: caught instanceof Error ? caught.message : String(caught) } }
   finally { detailLoading.value = false }
 }
@@ -906,10 +990,11 @@ function resetHome() {
   connectedEventJobId = ''
   resetAiStreamState()
   resetResultGate()
+  window.history.replaceState(null, '', window.location.pathname)
   void loadRecent()
 }
 
-function reportUrl() { return summary.value ? `${API_BASE}/api/systems/${summary.value.system.id}/report` : '#' }
+function reportUrl() { return summary.value ? `${API_BASE}${resultJobId.value ? `/api/jobs/${resultJobId.value}/report` : `/api/systems/${summary.value.system.id}/report`}` : '#' }
 function extractedPreview(item: AuditItem) {
   if (!item.extracted_summary?.length) return '未生成提取字段'
   return item.extracted_summary.map(entry => `${entry.field}：${entry.value}`).join(' ｜ ')
@@ -959,12 +1044,14 @@ function updateMotionPreference(event: MediaQueryListEvent | MediaQueryList) {
 }
 
 onMounted(async () => {
+  if (window.location.hash === '#audit-config' && props.user.role === 'admin') view.value = 'audit-config'
   motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
   updateMotionPreference(motionPreference)
   motionPreference.addEventListener('change', updateMotionPreference)
   await Promise.all([loadRecent(), loadHealth()])
-  animate('.brand-lockup', { opacity: [0, 1], x: [-18, 0] }, { duration: .7 })
-  const current = localStorage.getItem(jobStorageKey); if (current) await resumeJob(current)
+  if (view.value === 'history') await loadHistory()
+  if (document.querySelector('.brand-lockup')) animate('.brand-lockup', { opacity: [0, 1], x: [-18, 0] }, { duration: .7 })
+  const current = localStorage.getItem(jobStorageKey); if (current && view.value === 'home') await resumeJob(current)
   window.addEventListener('resize', renderChart)
 })
 onBeforeUnmount(() => {
@@ -980,27 +1067,43 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell">
+  <AgentDemo v-if="view === 'agent'" :username="user.username" :is-admin="user.role === 'admin'" @exit="switchFeature('home')" />
+  <div v-else class="app-shell">
     <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div><div class="cyber-grid"></div>
     <div class="particles" aria-hidden="true"><i v-for="n in 18" :key="n" :style="{ '--i': n }"></i></div>
     <header class="app-header">
-      <button class="brand-lockup" @click="resetHome" aria-label="返回首页">
+      <button class="brand-lockup" @click="['generation','filing','compliance','three-sync'].includes(view) ? switchFeature('home') : resetHome()" aria-label="返回首页">
         <span class="brand-mark"><b></b><i></i></span>
-        <span><strong>浙江移动-定级备案报告稽核系统</strong></span>
+        <span><strong>浙江移动-定级备案工作台</strong></span>
       </button>
-      <button v-if="user.role === 'admin' && view !== 'running' && view !== 'settings'" class="header-link-btn" @click="enterSettings">模型配置</button>
+      <nav v-if="view !== 'running'" class="feature-nav" aria-label="功能导航"><button :class="{ active: !['generation','filing','compliance','three-sync'].includes(view) }" @click="switchFeature('home')">材料稽核</button><button :class="{ active: ['generation','filing','compliance','three-sync'].includes(view) }" @click="switchFeature(lastGenerationView)">材料生成</button></nav>
+      <button v-if="user.role === 'admin' && !['running','settings','generation','filing','compliance','three-sync'].includes(view)" class="header-link-btn" @click="enterSettings">模型配置</button>
+      <button v-if="view !== 'running'" class="header-link-btn" @click="switchFeature('agent')">运维助手</button>
+      <button v-if="view !== 'running'" class="header-link-btn" @click="enterHistory">历史记录</button>
+      <button v-if="user.role === 'admin' && view !== 'running'" class="header-link-btn" @click="switchFeature('audit-config')">稽核项配置</button>
       <span class="account-name">{{ user.username }}</span><button class="header-link-btn" @click="emit('logout')">退出登录</button>
-      <div class="header-status"><span class="live-dot"></span><b>{{ auditItemCount || '—' }}</b><small>稽核项在线</small></div>
+      <div v-if="!['generation','filing','compliance','three-sync'].includes(view)" class="header-status"><span class="live-dot"></span><b>{{ auditItemCount || '—' }}</b><small>稽核项在线</small></div>
     </header>
 
     <main>
-      <section v-if="view === 'home'" class="home-view">
+      <nav v-if="['generation','filing','compliance','three-sync'].includes(view)" class="generation-subnav" aria-label="材料生成类型">
+        <button :class="{ active: view === 'generation' }" :aria-current="view === 'generation' ? 'page' : undefined" @click="switchFeature('generation')">定级报告</button>
+        <button :class="{ active: view === 'filing' }" :aria-current="view === 'filing' ? 'page' : undefined" @click="switchFeature('filing')">备案信息表</button>
+        <button :class="{ active: view === 'compliance' }" :aria-current="view === 'compliance' ? 'page' : undefined" @click="switchFeature('compliance')">符合性评测表</button>
+        <button :class="{ active: view === 'three-sync' }" :aria-current="view === 'three-sync' ? 'page' : undefined" @click="switchFeature('three-sync')">三同步报告</button>
+      </nav>
+      <AuditItemSettings v-if="view === 'audit-config' && user.role === 'admin'" :csrf-token="csrfToken" @saved="loadHealth" @unauthorized="emit('unauthorized')" />
+      <ReportGeneration v-else-if="view === 'generation'" ref="generationEditor" :csrf-token="csrfToken" :is-admin="user.role === 'admin'" @unauthorized="emit('unauthorized')" />
+      <FilingInformation v-else-if="view === 'filing'" ref="filingEditor" :csrf-token="csrfToken" :is-admin="user.role === 'admin'" @unauthorized="emit('unauthorized')" />
+      <ComplianceAssessment v-else-if="view === 'compliance'" ref="complianceEditor" :csrf-token="csrfToken" @unauthorized="emit('unauthorized')" />
+      <ThreeSyncReport v-else-if="view === 'three-sync'" ref="threeSyncEditor" :csrf-token="csrfToken" @unauthorized="emit('unauthorized')" />
+      <section v-else-if="view === 'home'" class="home-view">
         <div class="launch-console glass-panel">
           <div class="panel-top"><div><h2>启动全量稽核</h2></div><span class="system-ready">系统就绪</span></div>
           <label class="path-field" :class="{ focused: sourcePath }"><span>业务系统文件夹</span><div><i>/</i><input v-model="sourcePath" @keyup.enter="validateSource" placeholder="选择文件夹，或粘贴完整路径" autocomplete="off"><input ref="folderInput" type="file" webkitdirectory multiple class="folder-input" @change="onFolderPicked"><button class="folder-button" @click.prevent="pickLocalFolder" :disabled="uploading || validating">{{ uploading ? `上传中 ${uploadDone}/${uploadTotal}` : '选择文件夹' }}</button><button @click.prevent="validateSource" :disabled="validating || uploading">{{ validating ? '识别中' : '识别材料' }}</button></div></label>
           <p v-if="uploading" class="upload-progress">正在上传本机文件夹：{{ uploadDone }} / {{ uploadTotal }} 个文件…</p>
           <p v-if="error" class="error-banner">{{ error }}</p>
-          <div v-if="!preview && recentSystems.length" class="recent-block"><div class="section-label">最近处理</div><button v-for="system in recentSystems.slice(0, 4)" :key="system.id" class="recent-row" @click="sourcePath = system.source_path; validateSource()"><span><b>{{ system.display_name }}</b><small>{{ system.department }}</small></span><i>→</i></button></div>
+          <div v-if="!preview && recentSystems.length" class="recent-block"><div class="section-label">最近处理 · 点击查看结果</div><button v-for="system in recentSystems.slice(0, 4)" :key="system.id" class="recent-row" @click="openRecentResult(system)"><span><b>{{ system.display_name }}</b><small>{{ system.department }}</small></span><i>→</i></button></div>
           <div v-if="preview" class="preview-block">
             <div class="preview-head preview-enter"><div class="system-orb"><span></span></div><div><small>{{ preview.department }}</small><h3>{{ preview.system_name }}</h3><p>已识别 {{ preview.present_category_count ?? groupedPreview.length }}/{{ preview.expected_category_count ?? groupedPreview.length }} 类 · 共 {{ preview.recognized_count }} 份文件</p></div><span v-if="preview.has_previous_result" class="overwrite-tag">将覆盖上次结果</span></div>
             <div v-if="preview.missing_categories?.length" class="missing-materials-alert preview-enter"><span class="missing-alert-icon">!</span><div><b>缺少 {{ preview.missing_categories.length }} 类材料</b><p>{{ preview.missing_categories.join('、') }}</p></div></div>
@@ -1009,6 +1112,15 @@ onBeforeUnmount(() => {
             <button class="primary-action preview-enter" @click="startJob" :disabled="starting"><span>{{ starting ? '正在创建任务…' : '开始解析并运行全部稽核' }}</span><i>→</i></button>
           </div>
         </div>
+      </section>
+
+      <section v-else-if="view === 'history'" class="audit-history-view glass-panel">
+        <div class="panel-top"><div><h1>历史稽核记录</h1><p>按任务查看已保存的结果、提取字段和模型说明</p></div><button class="secondary-action" :disabled="historyLoading" @click="loadHistory(historyOffset)">刷新</button></div>
+        <form class="history-search" @submit.prevent="searchHistory"><input v-model="historySearch" maxlength="200" placeholder="搜索系统名称或任务编号" aria-label="搜索历史记录"><button class="secondary-action" :disabled="historyLoading">搜索</button></form>
+        <p v-if="historyError" class="error-banner" role="alert">{{ historyError }}</p>
+        <p v-if="historyLoading" role="status">正在读取历史记录…</p>
+        <div v-else class="history-list"><article v-for="record in historyItems" :key="record.id" class="history-record"><div><h2>{{ record.display_name }}</h2><p>{{ record.created_at }} · {{ jobStatusLabels[record.status] || record.status }}</p><small>任务：{{ record.id }}</small><p v-if="!record.result_available">{{ record.result_message }}</p></div><button class="secondary-action" :disabled="!record.result_available || !!historyOpening" @click="openHistory(record)">{{ historyOpening === record.id ? '读取中…' : '查看结果' }}</button></article><p v-if="!historyItems.length && !historyError">暂无匹配的历史记录</p></div>
+        <div class="history-pagination"><span>共 {{ historyTotal }} 条 · 第 {{ Math.floor(historyOffset / historyLimit) + 1 }} 页</span><button class="secondary-action" :disabled="historyLoading || !!historyOpening || historyOffset === 0" @click="loadHistory(historyOffset - historyLimit)">上一页</button><button class="secondary-action" :disabled="historyLoading || !!historyOpening || historyOffset + historyLimit >= historyTotal" @click="loadHistory(historyOffset + historyLimit)">下一页</button></div>
       </section>
 
       <section v-else-if="view === 'running'" class="running-view">
@@ -1063,7 +1175,7 @@ onBeforeUnmount(() => {
             <div class="panel-title"><span>接入参数</span><small>密钥仅保存在本机服务端</small></div>
             <label class="config-field"><span>接入地址</span><input v-model.trim="modelForm.base_url" autocomplete="off" spellcheck="false"></label>
             <label class="config-field"><span>API Key</span><div class="key-row"><input :type="showKey ? 'text' : 'password'" v-model.trim="modelForm.api_key" :placeholder="modelApiKeySet ? `已保存 ${modelApiKeyMasked}，留空保持不变` : '填写已轮换的新密钥'" autocomplete="new-password"><button type="button" @click="showKey = !showKey">{{ showKey ? '隐藏' : '显示' }}</button></div></label>
-            <label class="config-field"><span>统一模型</span><input v-model.trim="modelForm.model" list="model-code-options" aria-label="统一模型" autocomplete="off" spellcheck="false"><datalist id="model-code-options"><option v-for="model in modelSuggestions" :key="model" :value="model"></option></datalist><small>可选择 glm-5v-turbo、glm-5.3-flash，或输入服务端支持的其他模型编码；图片稽核必须选择支持视觉输入的模型</small></label>
+            <label class="config-field"><span>统一模型</span><input v-model.trim="modelForm.model" list="model-code-options" aria-label="统一模型" autocomplete="off" spellcheck="false"><datalist id="model-code-options"><option v-for="model in modelSuggestions" :key="model" :value="model"></option></datalist><small>赋值推荐与稽核共用此配置。可选择 zhanlu/deepseek-v4.1-flash 或输入其他模型编码；图片稽核需模型支持视觉输入。</small></label>
             <label class="config-field"><span>请求超时（秒）</span><input type="number" v-model.number="modelForm.timeout_seconds" min="3" max="300" step="1"></label>
             <div class="config-group" :class="{ custom: !isDefaultRequestShape }">
               <div class="config-group-title">请求形态<small>默认适配 OpenAI 兼容服务；自建网关按需修改，改错了「测试连接」会报出实际请求的地址</small></div>
@@ -1093,16 +1205,25 @@ onBeforeUnmount(() => {
 
       <section v-else-if="summary" class="results-view">
         <div class="result-heading"><div><div class="kicker"><span></span>稽核已完成</div><h1>{{ summary.system.name }}</h1><p>{{ summary.system.department }} · {{ summary.generated_at }}</p></div><div class="result-actions"><button class="secondary-action" @click="resetHome">稽核其他系统</button><a class="primary-link" :href="reportUrl()">下载离线汇总报告 <i>↓</i></a></div></div>
-        <div class="metric-grid"><article class="metric-card glass-panel"><span>稽核项总数</span><strong>{{ summary.audit.item_count }}</strong><small>全部已执行</small></article><article class="metric-card glass-panel success"><span>通过</span><strong>{{ count('passed') }}</strong><small>{{ passRate }}% 总体通过率</small></article><article class="metric-card glass-panel danger"><span>不通过</span><strong>{{ count('failed') }}</strong><small>包含缺材料、提取异常和规则不通过</small></article><article class="metric-card glass-panel warning"><span>不适用</span><strong>{{ notApplicableCount }}</strong><small>业务明确无需执行</small></article><article class="metric-card glass-panel"><span>解析材料</span><strong>{{ summary.parse.file_count }}</strong><small>{{ summary.parse.failed_file_count ? `${summary.parse.failed_file_count} 份失败` : '全部完成' }}</small></article></div>
-        <div class="result-layout"><aside class="chart-panel glass-panel"><div class="panel-title"><span>状态分布</span><small>通过、不通过与不适用</small></div><div ref="chartEl" class="status-chart"></div><div class="chart-legend"><div><i class="green"></i><span>通过</span><b>{{ count('passed') }}</b></div><div><i class="red"></i><span>不通过</span><b>{{ count('failed') }}</b></div><div><i class="amber"></i><span>不适用</span><b>{{ notApplicableCount }}</b></div></div><div class="parse-summary"><div><span>材料解析</span><b :class="summary.parse.failed_file_count ? 'text-amber' : 'text-green'">{{ summary.parse.failed_file_count ? '部分异常' : '正常' }}</b></div><div><span>离线报告</span><b class="text-green">已生成</b></div></div></aside>
+        <section v-if="summary.audit.material_checks?.length" class="material-checks glass-panel" aria-label="文件核验">
+          <h3>文件核验</h3><p>按材料汇总检查结果；依赖不可用的稽核项不执行，也不调用模型。</p>
+          <div class="material-check-grid"><details v-for="check in summary.audit.material_checks" :key="check.material" :open="check.status !== 'available'" class="material-check" :class="check.status">
+            <summary><b>{{ check.material }}</b><span>{{ check.message }}</span></summary>
+            <p v-if="check.files.length">{{ check.files.join('、') }}</p>
+            <p>关联稽核项：{{ check.affected_items.join('、') }}</p>
+            <p v-if="check.blocked_items.length">未执行或待确认：{{ check.blocked_items.join('、') }}</p>
+          </details></div>
+        </section>
+        <div class="metric-grid"><article class="metric-card glass-panel"><span>稽核项总数</span><strong>{{ summary.audit.item_count }}</strong><small>含已执行、未执行和人工校核项</small></article><article class="metric-card glass-panel success"><span>通过</span><strong>{{ count('passed') }}</strong><small>{{ passRate }}% 总体通过率</small></article><article class="metric-card glass-panel danger"><span>不通过</span><strong>{{ count('failed') }}</strong><small>规则不通过或执行异常；材料缺失单列</small></article><article class="metric-card glass-panel warning"><span>不适用</span><strong>{{ notApplicableCount }}</strong><small>业务明确无需执行</small></article><article class="metric-card glass-panel"><span>未执行</span><strong>{{ count('skipped') }}</strong><small>依赖材料缺失或解析失败</small></article><article class="metric-card glass-panel warning"><span>需人工校核</span><strong>{{ count('needs_review') }}</strong><small>需确认材料或识别结果</small></article><article class="metric-card glass-panel"><span>解析材料</span><strong>{{ summary.parse.file_count }}</strong><small>{{ summary.parse.failed_file_count ? `${summary.parse.failed_file_count} 份失败` : '全部完成' }}</small></article></div>
+        <div class="result-layout"><aside class="chart-panel glass-panel"><div class="panel-title"><span>状态分布</span><small>执行结果与待处理状态分列</small></div><div ref="chartEl" class="status-chart"></div><div class="chart-legend"><div><i class="green"></i><span>通过</span><b>{{ count('passed') }}</b></div><div><i class="red"></i><span>不通过</span><b>{{ count('failed') }}</b></div><div><i class="amber"></i><span>不适用</span><b>{{ notApplicableCount }}</b></div></div><div class="chart-legend"><div><i class="gray"></i><span>未执行</span><b>{{ count('skipped') }}</b></div><div><i class="amber"></i><span>需人工校核</span><b>{{ count('needs_review') }}</b></div></div><div class="parse-summary"><div><span>材料解析</span><b :class="summary.parse.failed_file_count ? 'text-amber' : 'text-green'">{{ summary.parse.failed_file_count ? '部分异常' : '正常' }}</b></div><div><span>离线报告</span><b class="text-green">已生成</b></div></div></aside>
           <section class="audit-panel glass-panel"><div class="audit-toolbar"><div><div class="panel-title"><span>稽核结果明细</span><small>支持搜索和条件筛选</small></div><p>点击任意稽核项查看字段、问题和来源证据</p></div><div class="filters"><label><i></i><input v-model="search" placeholder="搜索编号或问题"></label><select v-model="groupFilter"><option value="">全部分类</option><option v-for="group in groups" :key="group.code" :value="group.code">{{ group.label }}</option></select><select v-model="statusFilter"><option value="">全部状态</option><option v-for="status in statuses" :key="status" :value="status">{{ statusLabels[status] }}</option></select></div></div>
             <div class="audit-table-head"><span>稽核项</span><span>状态</span><span>中间提取内容</span><span>稽核结论</span><span></span></div>
-            <div class="audit-list"><button v-for="item in filteredItems" :key="item.item_id" class="audit-row" @click="openDetail(item)"><span class="audit-identity"><b class="audit-name">{{ item.item_name }}</b><small class="audit-input" :title="item.source_documents?.join('\n')"><i>输入</i>{{ inputMaterialLabel(item) }}</small><small class="audit-id">{{ item.item_id }}</small></span><span class="status-pill" :class="item.status"><i></i>{{ statusLabels[item.status] || item.status }}</span><span class="audit-extracted" :class="{ empty: !item.extracted_summary?.length }">{{ extractedPreview(item) }}</span><span class="audit-message">{{ item.message }} <small v-if="item.issues?.length">{{ item.issues.length }} 条问题</small></span><i class="row-arrow">→</i></button><div v-if="!filteredItems.length" class="empty-result">没有符合当前筛选条件的结果</div></div>
+            <div class="audit-list"><button v-for="item in filteredItems" :key="item.item_id" class="audit-row" @click="openDetail(item)"><span class="audit-identity"><b class="audit-name">{{ item.item_name }}</b><small class="audit-input" :title="item.source_documents?.join('\n')"><i>输入</i>{{ inputMaterialLabel(item) }}</small><small v-if="item.check_scope" class="audit-input" :title="item.check_scope.description">{{ item.check_scope.label }}</small><small class="audit-id">{{ item.item_id }}</small></span><span class="status-pill" :class="item.status"><i></i>{{ statusLabels[item.status] || item.status }}</span><span class="audit-extracted" :class="{ empty: !item.extracted_summary?.length }">{{ extractedPreview(item) }}</span><span class="audit-message">{{ item.message }} <small v-if="item.issues?.length">{{ item.issues.length }} 条问题</small></span><i class="row-arrow">→</i></button><div v-if="!filteredItems.length" class="empty-result">没有符合当前筛选条件的结果</div></div>
           </section>
         </div>
       </section>
     </main>
 
-    <Transition name="drawer"><div v-if="selectedItem" class="drawer-backdrop" @click.self="selectedItem = null"><aside class="detail-drawer"><header><div class="drawer-audit-title"><span><b class="audit-name">{{ selectedItem.item_name }}</b><small class="audit-id">{{ selectedItem.item_id }}</small></span><span class="status-pill" :class="selectedItem.status"><i></i>{{ statusLabels[selectedItem.status] }}</span></div><button @click="selectedItem = null" aria-label="关闭详情">×</button></header><div class="drawer-body"><div class="detail-hero"><small>稽核结论</small><h2>{{ selectedItem.message }}</h2></div><div v-if="detailLoading" class="detail-loading"><i></i><span>正在读取字段与稽核证据…</span></div><template v-else><section><div class="section-label">中间提取内容</div><div v-if="detailFields().length" class="extracted-field-list"><div v-for="([field, value]) in detailFields()" :key="field"><b>{{ field }}</b><pre>{{ formatFieldValue(value) }}</pre></div></div><p v-else class="no-issue">该稽核项没有生成提取字段。</p></section><section class="detail-ai-section"><div class="section-label">模型说明</div><div v-if="detailNarration()?.status === 'completed'" class="saved-ai-narration"><div><b>{{ detailNarration()?.model || '统一模型' }}</b><small v-if="detailNarration()?.cached">缓存结果</small></div><p>{{ detailNarration()?.text || '模型未返回可显示的说明。' }}</p></div><div v-else-if="detailNarration()?.status === 'skipped'" class="saved-ai-skipped"><p>{{ narrationFailure(detailNarration()) }}</p></div><div v-else-if="detailNarration()" class="saved-ai-failure"><b>{{ narrationFailureTitle(detailNarration()) }}</b><p>{{ narrationFailure(detailNarration()) }}</p><small>原稽核状态未受影响。</small></div><p v-else class="no-issue">未生成模型说明，本项已按现有逻辑完成稽核。</p></section><section><div class="section-label">问题与证据</div><div v-if="selectedItem.issues?.length" class="issue-stack"><div v-for="issue in selectedItem.issues" :key="issue">{{ issue }}</div></div><p v-else class="no-issue">该稽核项未记录问题。</p></section><section><div class="section-label">来源材料</div><div class="source-stack"><div v-for="source in selectedItem.source_documents" :key="source">{{ source }}</div><p v-if="!selectedItem.source_documents.length">未关联来源文件</p></div></section><details class="technical-details"><summary>查看完整技术 JSON</summary><pre>{{ JSON.stringify(selectedDetail, null, 2) }}</pre></details></template></div></aside></div></Transition>
+    <Transition name="drawer"><div v-if="selectedItem" class="drawer-backdrop" @click.self="selectedItem = null"><aside class="detail-drawer"><header><div class="drawer-audit-title"><span><b class="audit-name">{{ selectedItem.item_name }}</b><small class="audit-id">{{ selectedItem.item_id }}</small></span><span class="status-pill" :class="selectedItem.status"><i></i>{{ statusLabels[selectedItem.status] }}</span></div><button @click="selectedItem = null" aria-label="关闭详情">×</button></header><div class="drawer-body"><div class="detail-hero"><small>稽核结论</small><h2>{{ selectedItem.message }}</h2><p v-if="selectedItem.check_scope" class="check-scope"><b>{{ selectedItem.check_scope.label }}</b>：{{ selectedItem.check_scope.description }}</p></div><div v-if="detailLoading" class="detail-loading"><i></i><span>正在读取字段与稽核证据…</span></div><template v-else><section><div class="section-label">中间提取内容</div><div v-if="detailFields().length" class="extracted-field-list"><div v-for="([field, value]) in detailFields()" :key="field"><b>{{ field }}</b><pre>{{ formatFieldValue(value) }}</pre></div></div><p v-else class="no-issue">该稽核项没有生成提取字段。</p></section><section class="detail-ai-section"><div class="section-label">模型说明</div><div v-if="detailNarration()?.status === 'completed'" class="saved-ai-narration"><div><b>{{ detailNarration()?.model || '统一模型' }}</b><small v-if="detailNarration()?.cached">缓存结果</small></div><p>{{ detailNarration()?.text || '模型未返回可显示的说明。' }}</p></div><div v-else-if="detailNarration()?.status === 'skipped'" class="saved-ai-skipped"><p>{{ narrationFailure(detailNarration()) }}</p></div><div v-else-if="detailNarration()" class="saved-ai-failure"><b>{{ narrationFailureTitle(detailNarration()) }}</b><p>{{ narrationFailure(detailNarration()) }}</p><small>原稽核状态未受影响。</small></div><p v-else class="no-issue">未生成模型说明，本项已按现有逻辑完成稽核。</p></section><section><div class="section-label">问题与证据</div><div v-if="selectedItem.issues?.length" class="issue-stack"><div v-for="issue in selectedItem.issues" :key="issue">{{ issue }}</div></div><p v-else class="no-issue">该稽核项未记录问题。</p></section><section><div class="section-label">来源材料</div><div class="source-stack"><div v-for="source in selectedItem.source_documents" :key="source">{{ source }}</div><p v-if="!selectedItem.source_documents.length">未关联来源文件</p></div></section><details class="technical-details"><summary>查看完整技术 JSON</summary><pre>{{ JSON.stringify(selectedDetail, null, 2) }}</pre></details></template></div></aside></div></Transition>
   </div>
 </template>

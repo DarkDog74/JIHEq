@@ -97,7 +97,7 @@ class FX06RuleTests(unittest.TestCase):
         ):
             result = rule_mod.audit_fx_06(FIELDS)
         self.assertFalse(result["passed"])
-        self.assertNotIn("review_required", result)
+        self.assertIs(result.get("review_required"), True)
         records = result["模型调用记录"]
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["提示词"], build_topology_prompt(2))
@@ -153,7 +153,7 @@ class FX06RuleTests(unittest.TestCase):
         with patch.object(topology_support, "_chat_with_images", return_value=reply):
             result = rule_mod.audit_fx_06(FIELDS)
         self.assertFalse(result["passed"])
-        self.assertNotIn("review_required", result)
+        self.assertIs(result.get("review_required"), True)
 
     def test_unparseable_reply_keeps_raw_output_in_records(self) -> None:
         """模型已应答但回复不可解析：留档须含原始输出与耗时（铁律 3）。"""

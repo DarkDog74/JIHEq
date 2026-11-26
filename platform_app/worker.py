@@ -319,22 +319,42 @@ def _safe_remove(path: Path, expected_parent: Path) -> None:
         shutil.rmtree(path)
 
 
-def _publish(staging: Path, final: Path) -> None:
-    final.parent.mkdir(parents=True, exist_ok=True)
-    if final.is_symlink():
-        raise ValueError(f"拒绝覆盖符号链接：{final}")
-    backup = final.with_name(f".{final.name}.previous")
-    _safe_remove(backup, final.parent)
-    had_previous = final.exists()
-    if had_previous:
-        final.rename(backup)
-    try:
-        staging.rename(final)
-    except Exception:
-        if had_previous and backup.exists() and not final.exists():
-            backup.rename(final)
-        raise
-    _safe_remove(backup, final.parent)
+def _archive_result(staging: Path, database_path: Path, job_id: str) -> Path:
+    """Keep the summary, rule evidence and report independent of subsequent runs."""
+    target = database_path.resolve().parent / "jobs" / job_id / "result"
+    target.mkdir(parents=True, exist_ok=False)
+    for name in ("summary.json", "汇总报告.html"):
+        shutil.copy2(staging / name, target / name)
+    for name in ("audits", "parsed"):
+        if (staging / name).is_dir():
+            shutil.copytree(staging / name, target / name)
+    return target / "summary.json"
+
+
+def _preserve_previous_result(db: Database, system: dict[str, object]) -> bool:
+    """Migrate the surviving pre-snapshot result before a new run can replace it."""
+    previous = db.latest_completed_job(str(system["id"]))
+    final = Path(str(system["output_dir"]))
+    if not previous or not previous.get("result_path"):
+        return False
+    path = Path(str(previous["result_path"]))
+    archived = db.path.resolve().parent / "jobs" / str(previous["id"]) / "result" / "summary.json"
+    if path.resolve() == archived:
+        return False
+    if not path.is_file() or path.resolve().parent != final.resolve():
+        return False
+    payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    if payload.get("job_id") and payload["job_id"] != previous["id"]:
+        return False
+    archived = _archive_result(final, db.path, str(previous["id"]))
+    db.archive_completed_result(str(previous["id"]), archived)
+    return True
+
+
+def completion_status(summary: dict) -> tuple[str, str]:
+    reason_codes = {str(item.get("reason_code")) for item in summary["audit"].get("items", []) if isinstance(item, dict)}
+    has_errors = bool(summary["parse"].get("failed_file_count")) or bool(reason_codes & TECHNICAL_REASON_CODES) or any(item.get("status") in {"skipped", "needs_review"} for item in summary["audit"].get("items", []))
+    return ("completed_with_errors", "处理完成，存在未执行、人工校核或解析提取问题") if has_errors else ("completed", "单系统解析与全部稽核已完成")
 
 
 def run_job(job_id: str, database_path: Path) -> int:
@@ -346,6 +366,8 @@ def run_job(job_id: str, database_path: Path) -> int:
     system = db.get_system(str(job["system_id"]))
     if system is None:
         raise KeyError(f"系统不存在：{job['system_id']}")
+
+    _preserve_previous_result(db, system)
 
     source = Path(str(job["source_path"])).resolve()
     final = Path(str(system["output_dir"])).resolve()
@@ -415,6 +437,7 @@ def run_job(job_id: str, database_path: Path) -> int:
         audits_dir,
         on_event=emit,
         on_item_ready=narrate_before_publish,
+        item_ids=json.loads(job["audit_item_ids"]) if job.get("audit_item_ids") else None,
     )
 
     files = parse_result.analysis.get("files", [])
@@ -422,6 +445,8 @@ def run_job(job_id: str, database_path: Path) -> int:
     failed_files = parse_result.failed_files
     summary: dict[str, object] = {
         "schema_version": "1.0",
+        "job_id": job_id,
+        "audit_item_ids": json.loads(job["audit_item_ids"]) if job.get("audit_item_ids") else None,
         "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "system": {
             "id": system["id"],
@@ -446,28 +471,17 @@ def run_job(job_id: str, database_path: Path) -> int:
     db.update_job(job_id, stage="reporting", progress=0.97, message="正在生成离线汇总报告")
     emit({"type": "stage", "stage": "reporting", "message": "正在生成独立HTML汇总报告"})
     generate_report(summary, staging / "汇总报告.html")
-    _publish(staging, final)
-
-    item_reason_codes = {
-        str(item.get("reason_code"))
-        for item in audit_summary.get("items", [])
-        if isinstance(item, dict)
-    }
-    has_errors = bool(failed_files) or bool(
-        item_reason_codes & TECHNICAL_REASON_CODES
-    )
-    status = "completed_with_errors" if has_errors else "completed"
-    message = "处理完成，存在需要关注的解析或提取问题" if has_errors else "单系统解析与全部稽核已完成"
-    db.update_job(
-        job_id,
-        status=status,
-        stage="completed",
-        progress=1,
-        message=message,
-        result_path=str(final / "summary.json"),
-        error=None,
-    )
-    emit({"type": "job_complete", "stage": "completed", "status": status, "message": message})
+    archived_summary = _archive_result(staging, database_path, job_id)
+    status, message = completion_status(summary)
+    db.publish_job_result(job_id, archived_summary, status=status, message=message)
+    try:
+        emit({"type": "job_complete", "stage": "completed", "status": status, "message": message})
+    except OSError:
+        pass  # The committed result remains available through polling/history.
+    try:
+        _safe_remove(staging, STAGING_ROOT)
+    except (OSError, ValueError):
+        pass  # Cleanup must not invalidate a committed result (e.g. Windows file locks).
     return 0
 
 
@@ -482,6 +496,9 @@ def main(argv: list[str] | None = None) -> int:
         return 130
     except Exception as error:
         db = Database(args.database)
+        current = db.get_job(args.job_id)
+        if current and current.get("status") in {"cancelled", "cancelling"}:
+            return 130
         db.update_job(
             args.job_id,
             status="failed",

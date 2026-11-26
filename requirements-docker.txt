@@ -21,12 +21,13 @@ omegaconf>=2.3,<3
 firecrawl-anydoc>=0.2,<1
 pdfplumber>=0.11,<0.12
 pdfminer.six>=20240706
-pymupdf>=1.24
+pymupdf>=1.24,<2
 pypdfium2>=4.30
 lxml>=5.0,<7
 
 # --- OCR 与图像 ---
 rapidocr>=3.0,<4
+onnxruntime==1.23.2
 opencv-python-headless>=4.10
 pillow>=10.0
 numpy>=1.26,<3
@@ -39,4 +40,5 @@ cryptography>=42.0
 colorlog>=6.7
 tqdm>=4.66
 
+python-docx>=1.1,<2
 argon2-cffi>=23.1,<26

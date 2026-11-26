@@ -23,6 +23,7 @@ from platform_app.audit_service import (
     _field_summary,
     normalize_audit_summary,
     paired_item_ids,
+    available_item_ids,
     run_unit_audits,
 )
 from platform_app.database import Database
@@ -35,7 +36,7 @@ from platform_app.worker import _run_ai_item, _seed_ai_cache, _should_narrate
 class PlatformAppTests(unittest.TestCase):
     def test_audit_catalog_covers_every_registered_item(self) -> None:
         self.assertEqual(
-            set(AUDIT_ITEM_NAMES) - set(DISABLED_ITEMS), set(paired_item_ids())
+            set(AUDIT_ITEM_NAMES) - set(DISABLED_ITEMS), set(available_item_ids())
         )
         self.assertEqual(
             audit_item_name("dj_04"),
@@ -43,7 +44,7 @@ class PlatformAppTests(unittest.TestCase):
         )
         self.assertEqual(len(list_extractor_items()), 55)
         self.assertEqual(len(list_rule_items()), 55)
-        self.assertEqual(len(paired_item_ids()), 54)
+        self.assertEqual(len(available_item_ids()), 54)
         self.assertNotIn("ZM-01", paired_item_ids())
         self.assertEqual(audit_group_name("dj-02"), "定级报告")
         self.assertEqual(audit_group_name("FX_11"), "风险评估报告")
@@ -137,26 +138,12 @@ class PlatformAppTests(unittest.TestCase):
 
             self.assertEqual(result["item_count"], len(paired_item_ids()))
             self.assertEqual(len(result["items"]), len(paired_item_ids()))
-            self.assertTrue(all(item["status"] == "failed" for item in result["items"]))
-            reason_by_item = {
-                item["item_id"]: item["reason_code"] for item in result["items"]
-            }
-            self.assertTrue(
-                all(
-                    reason == "rule_failed"
-                    if item_id.startswith("DCZ-")
-                    else reason == "missing_document"
-                    for item_id, reason in reason_by_item.items()
-                )
-            )
-            self.assertEqual(result["counts"], {"failed": len(paired_item_ids())})
-            self.assertEqual(on_item_ready.call_count, len(paired_item_ids()))
-            self.assertTrue(
-                all(
-                    item["ai_narration"]["status"] == "completed"
-                    for item in result["items"]
-                )
-            )
+            self.assertTrue(all(item["status"] == "skipped" for item in result["items"]))
+            self.assertTrue(all(item["reason_code"] == "missing_document" for item in result["items"]))
+            self.assertEqual(result["counts"], {"skipped": len(paired_item_ids())})
+            on_item_ready.assert_not_called()
+            self.assertTrue(all(item["ai_narration"]["status"] == "skipped" for item in result["items"]))
+            self.assertTrue(result["material_checks"])
 
     def test_ai_callback_is_strictly_serial_and_failure_keeps_rule_status(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -201,6 +188,7 @@ class PlatformAppTests(unittest.TestCase):
                 return {"status": "completed", "text": "已复述"}
 
             with (
+                patch("platform_app.material_checks.check_materials", return_value=([], {})),
                 patch(
                     "platform_app.audit_service.paired_item_ids",
                     return_value=["TEST-01", "TEST-02"],
@@ -270,6 +258,7 @@ class PlatformAppTests(unittest.TestCase):
             events: list[dict[str, object]] = []
 
             with (
+                patch("platform_app.material_checks.check_materials", return_value=([], {})),
                 patch(
                     "platform_app.audit_service.paired_item_ids",
                     return_value=["TEST-01"],
@@ -456,7 +445,7 @@ class PlatformAppTests(unittest.TestCase):
 
         self.assertEqual(
             [item["status"] for item in result["audit"]["items"]],
-            ["passed", "not_applicable", "failed", "failed", "failed"],
+            ["passed", "not_applicable", "failed", "failed", "needs_review"],
         )
         self.assertEqual(
             [item.get("reason_code") for item in result["audit"]["items"]][2:],
@@ -464,7 +453,7 @@ class PlatformAppTests(unittest.TestCase):
         )
         self.assertEqual(
             result["audit"]["counts"],
-            {"failed": 3, "not_applicable": 1, "passed": 1},
+            {"failed": 2, "not_applicable": 1, "passed": 1, "needs_review": 1},
         )
 
     def test_system_id_uses_full_resolved_path_not_only_folder_name(self) -> None:

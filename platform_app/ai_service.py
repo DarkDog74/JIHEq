@@ -16,6 +16,7 @@ import httpx
 from .config import AISettings, DEFAULT_LLM_PROMPT_VERSION, load_ai_settings
 from .model_config import build_thinking_params, merge_extra, parse_extra_body
 from .llm_transport import log_llm_request, log_llm_response, start_timer
+from .model_http import post_stream
 
 
 PROMPT_VERSION = DEFAULT_LLM_PROMPT_VERSION
@@ -779,12 +780,8 @@ class AuditAIService:
         log_llm_request(self.settings.endpoint, headers, request_payload)
         if self._client is not None:
             return self._consume_stream(self._client, body, headers, on_delta)
-        timeout = httpx.Timeout(
-            self.settings.timeout_seconds,
-            connect=min(10.0, self.settings.timeout_seconds),
-        )
-        with httpx.Client(timeout=timeout, follow_redirects=False) as client:
-            return self._consume_stream(client, body, headers, on_delta)
+        response = post_stream(self.settings.endpoint, body, headers, self.settings.timeout_seconds)
+        return self._consume_response(response, on_delta)
 
     def _consume_stream(
         self,
@@ -793,6 +790,12 @@ class AuditAIService:
         headers: Mapping[str, str],
         on_delta: DeltaCallback | None,
     ) -> tuple[str, dict[str, int], str | None]:
+        with client.stream("POST", self.settings.endpoint, content=body, headers=headers) as response:
+            return self._consume_response(response, on_delta)
+
+    def _consume_response(
+        self, response: httpx.Response, on_delta: DeltaCallback | None,
+    ) -> tuple[str, dict[str, int], str | None]:
         chunks: list[str] = []
         usage: dict[str, int] = {}
         finish_reason: str | None = None
@@ -800,52 +803,46 @@ class AuditAIService:
         # 用来在正文为空时区分「模型没答」和「模型只在思考」。
         reasoning_chars = 0
         timer = start_timer()
-        with client.stream(
-            "POST",
-            self.settings.endpoint,
-            content=body,
-            headers=headers,
-        ) as response:
-            if response.status_code >= 400:
-                raise _status_error(response.status_code)
-            for event_name, data in _iter_sse_events(response.iter_lines()):
-                if data == "[DONE]":
-                    continue
-                try:
-                    payload = json.loads(data)
-                except json.JSONDecodeError as error:
-                    raise AIServiceError("invalid_response", "AI服务返回了无效流数据") from error
-                if event_name == "error" or payload.get("error"):
-                    error_payload = payload.get("error")
-                    error_code = (
-                        str(error_payload.get("code") or error_payload.get("type") or "")
-                        if isinstance(error_payload, Mapping)
-                        else ""
-                    )
-                    if "rate" in error_code.casefold() or error_code == "1302":
-                        raise AIServiceError("rate_limited", "AI服务请求过于频繁")
-                    if "overload" in error_code.casefold():
-                        raise AIServiceError("service_unavailable", "AI服务暂时不可用")
-                    raise AIServiceError("stream_error", "AI服务流式输出中断")
-                usage.update(_safe_usage(payload.get("usage")))
-                choices = payload.get("choices")
-                if not isinstance(choices, list) or not choices:
-                    continue
-                choice = choices[0]
-                current_finish_reason = (
-                    choice.get("finish_reason") if isinstance(choice, Mapping) else None
+        if response.status_code >= 400:
+            raise _status_error(response.status_code)
+        for event_name, data in _iter_sse_events(response.iter_lines()):
+            if data == "[DONE]":
+                break
+            try:
+                payload = json.loads(data)
+            except json.JSONDecodeError as error:
+                raise AIServiceError("invalid_response", "AI服务返回了无效流数据") from error
+            if event_name == "error" or payload.get("error"):
+                error_payload = payload.get("error")
+                error_code = (
+                    str(error_payload.get("code") or error_payload.get("type") or "")
+                    if isinstance(error_payload, Mapping)
+                    else ""
                 )
-                if current_finish_reason:
-                    finish_reason = str(current_finish_reason)
-                delta = choice.get("delta") if isinstance(choice, Mapping) else None
-                text = str(delta.get("content") or "") if isinstance(delta, Mapping) else ""
-                if text:
-                    chunks.append(text)
-                    self._notify(on_delta, text)
-                elif isinstance(delta, Mapping):
-                    reasoning = delta.get("reasoning_content") or delta.get("reasoning")
-                    if isinstance(reasoning, str):
-                        reasoning_chars += len(reasoning)
+                if "rate" in error_code.casefold() or error_code == "1302":
+                    raise AIServiceError("rate_limited", "AI服务请求过于频繁")
+                if "overload" in error_code.casefold():
+                    raise AIServiceError("service_unavailable", "AI服务暂时不可用")
+                raise AIServiceError("stream_error", "AI服务流式输出中断")
+            usage.update(_safe_usage(payload.get("usage")))
+            choices = payload.get("choices")
+            if not isinstance(choices, list) or not choices:
+                continue
+            choice = choices[0]
+            current_finish_reason = (
+                choice.get("finish_reason") if isinstance(choice, Mapping) else None
+            )
+            if current_finish_reason:
+                finish_reason = str(current_finish_reason)
+            delta = choice.get("delta") if isinstance(choice, Mapping) else None
+            text = str(delta.get("content") or "") if isinstance(delta, Mapping) else ""
+            if text:
+                chunks.append(text)
+                self._notify(on_delta, text)
+            elif isinstance(delta, Mapping):
+                reasoning = delta.get("reasoning_content") or delta.get("reasoning")
+                if isinstance(reasoning, str):
+                    reasoning_chars += len(reasoning)
         text = "".join(chunks).strip()
         log_llm_response(
             response.status_code,

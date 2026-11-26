@@ -13,6 +13,7 @@ from typing import Any, Mapping
 from core.model_client import (
     ModelCallError,
     ModelNotConfiguredError,
+    ModelResponseFormatError,
     chat_with_images as _chat_with_images,
     extract_json_object,
 )
@@ -58,9 +59,16 @@ def recognize_topology(image_paths: list[Path]) -> tuple[dict[str, Any], list[di
     prompt = build_topology_prompt(len(image_paths))
     records: list[dict[str, Any]] | None = None
     try:
-        reply = _chat_with_images(prompt, image_paths, max_tokens=4096)
+        # 拓扑节点较多时不设置本地输出上限，使用模型服务的默认输出额度。
+        reply = _chat_with_images(prompt, image_paths, max_tokens=None)
         records = [call_record(prompt, reply)]
-        return extract_json_object(reply.text), records
+        payload = extract_json_object(reply.text)
+        nodes = payload.get("节点")
+        if not isinstance(nodes, list) or any(not isinstance(node, Mapping) for node in nodes):
+            raise ModelResponseFormatError("拓扑识别缺少有效的节点数组")
+        if any(node.get("IP") is not None and not isinstance(node.get("IP"), str) for node in nodes):
+            raise ModelResponseFormatError("拓扑节点IP必须为字符串或null")
+        return payload, records
     except (ModelNotConfiguredError, ModelCallError) as error:
         if records:
             # 模型已应答但回复不可解析：留档同时保留原始输出与解析错误

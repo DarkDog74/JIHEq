@@ -32,8 +32,8 @@ def _is_sync_report_list_file(source: str) -> bool:
     return re.search(r"三同步.*报告.*清单", normalized) is not None
 
 
-def _find_sync_report_list_files(manifest_dir: Path) -> list[str]:
-    """从解析阶段保留的原始文件清单中识别三同步报告清单。"""
+def _find_excel_files(manifest_dir: Path) -> list[str]:
+    """原始文件清单里的Excel候选；不把Office临时锁文件视作材料。"""
     analysis_path = Path(manifest_dir) / "文件分析.json"
     if not analysis_path.is_file():
         return []
@@ -41,22 +41,24 @@ def _find_sync_report_list_files(manifest_dir: Path) -> list[str]:
         analysis = json.loads(analysis_path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
         return []
-    if not isinstance(analysis, Mapping):
-        return []
-
-    records = analysis.get("files")
+    records = analysis.get("files", []) if isinstance(analysis, Mapping) else []
     if not isinstance(records, list):
         return []
-    matched: list[str] = []
+    matched = []
     for record in records:
-        if not isinstance(record, Mapping):
+        source = record.get("source") if isinstance(record, Mapping) else None
+        if not isinstance(source, str):
             continue
-        source = record.get("source")
-        if not isinstance(source, str) or not _is_sync_report_list_file(source):
+        path = Path(source)
+        if path.name.startswith("~$") or path.suffix.casefold() not in {".xls", ".xlsx"}:
             continue
         if source not in matched:
             matched.append(source)
     return matched
+
+
+def _find_sync_report_list_files(manifest_dir: Path) -> list[str]:
+    return [source for source in _find_excel_files(manifest_dir) if _is_sync_report_list_file(source)]
 
 
 def extract_stb_00_data(
@@ -88,6 +90,7 @@ def extract_stb_00_data(
         "三同步报告存在": True,
         "三同步报告清单存在": bool(report_list_files),
         "三同步报告清单文件": report_list_files,
+        "Excel候选文件": _find_excel_files(manifest_dir),
     }
     return fields, images
 

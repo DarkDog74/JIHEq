@@ -90,7 +90,7 @@ class FX11RuleTests(unittest.TestCase):
         ):
             result = rule_mod.audit_fx_11(FIELDS)
         self.assertFalse(result["passed"])
-        self.assertNotIn("review_required", result)
+        self.assertIs(result.get("review_required"), True)
         self.assertIn("模型调用失败", result["issues"][0])
 
 

@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from core.audit_catalog import DISABLED_ITEMS, audit_item_name
+from core.audit_catalog import DISABLED_ITEMS, audit_item_name, audit_check_scope
 from audit_rules import get_rule_spec, list_rule_items
 from extractors import (
     ExtractorNotApplicableError,
@@ -25,11 +25,11 @@ from core.pipeline import write_json
 
 EventCallback = Callable[[dict[str, object]], None]
 ItemReadyCallback = Callable[[dict[str, object]], dict[str, object] | None]
-PUBLIC_AUDIT_STATUSES = {"passed", "failed", "not_applicable"}
+PUBLIC_AUDIT_STATUSES = {"passed", "failed", "not_applicable", "skipped", "needs_review"}
 
 
 def normalize_audit_summary(summary: dict[str, object]) -> dict[str, object]:
-    """Expose exactly three audit outcomes while preserving the detailed reason."""
+    """Preserve business outcomes, dependency skips and manual review separately."""
     payload = deepcopy(summary)
     audit = payload.get("audit")
     items = audit.get("items", []) if isinstance(audit, dict) else []
@@ -37,6 +37,8 @@ def normalize_audit_summary(summary: dict[str, object]) -> dict[str, object]:
         if not isinstance(item, dict):
             continue
         current = str(item.get("status") or "execution_error")
+        if current in {"needs_review", "skipped"}:
+            item.setdefault("reason_code", current)
         if current not in PUBLIC_AUDIT_STATUSES:
             item.setdefault("reason_code", current)
             item["status"] = "failed"
@@ -89,10 +91,15 @@ def _field_summary(fields: dict[str, object]) -> list[dict[str, str]]:
     ]
 
 
-def paired_item_ids() -> list[str]:
+def available_item_ids() -> list[str]:
     return sorted(
         (set(list_extractor_items()) & set(list_rule_items())) - set(DISABLED_ITEMS)
     )
+
+
+def paired_item_ids() -> list[str]:
+    from .audit_config import enabled_ids
+    return enabled_ids(available_item_ids())
 
 
 def _portable_path(path: Path, run_root: Path) -> str:
@@ -128,8 +135,8 @@ def _normalize_success(
     run_root: Path,
 ) -> dict[str, object]:
     if rule_result.get("review_required") is True or fields.get("需人工复核") is True:
-        status = "failed"
-        reason_code = "needs_review"
+        status = "needs_review"
+        reason_code = str(rule_result.get("reason_code") or "needs_review")
     elif rule_result.get("applicable") is False:
         status = "not_applicable"
         reason_code = "not_applicable"
@@ -176,7 +183,7 @@ def _load_failed_parse_records(parsed_dir: Path) -> list[dict[str, object]]:
 
 
 def _is_blocked(requirement: str, failed_records: list[dict[str, object]]) -> bool:
-    wanted = requirement.replace(".md", "").replace(".json", "").casefold()
+    wanted = (requirement or "").replace(".md", "").replace(".json", "").casefold()
     for record in failed_records:
         category = str(record.get("category_name") or "").casefold()
         source = str(record.get("source") or "").casefold()
@@ -192,14 +199,20 @@ def run_unit_audits(
     output_dir: Path,
     on_event: EventCallback | None = None,
     on_item_ready: ItemReadyCallback | None = None,
+    item_ids: list[str] | None = None,
 ) -> dict[str, object]:
     parsed = Path(parsed_dir).resolve()
     output = Path(output_dir).resolve()
     if not parsed.is_dir():
         raise FileNotFoundError(f"单系统解析结果不存在：{parsed}")
     output.mkdir(parents=True, exist_ok=True)
-    items = paired_item_ids()
+    items = paired_item_ids() if item_ids is None else list(item_ids)
+    if item_ids is not None and (not items or set(items) - set(available_item_ids())):
+        raise ValueError("任务的稽核项列表无效")
     failed_records = _load_failed_parse_records(parsed)
+    from .material_checks import check_materials
+    material_checks, blocked_items = check_materials(parsed, items, lambda name: _is_blocked(name, failed_records))
+    material_by_name = {entry["material"]: entry for entry in material_checks}
     results: list[dict[str, object]] = []
 
     for index, item_id in enumerate(items, start=1):
@@ -222,35 +235,50 @@ def run_unit_audits(
         persisted_fields: dict[str, object] = {}
         rule_result: dict[str, object] = {}
         try:
+            if item_id in blocked_items:
+                names = blocked_items[item_id]
+                parse_failed = any(material_by_name[name]["status"] == "parse_failed" for name in names)
+                ambiguous = any(material_by_name[name]["status"] == "ambiguous" for name in names)
+                reason = "multiple_documents" if ambiguous else "blocked_by_parse_error" if parse_failed else "missing_document"
+                normalized = {
+                    "item_id": item_id, "item_name": item_name,
+                    "status": "needs_review" if ambiguous else "skipped", "reason_code": reason,
+                    "message": "未执行，材料需确认：" + "、".join(names) if ambiguous else "未执行，依赖材料不可用：" + "、".join(names),
+                    "source_documents": [], "issues": [], "extracted_summary": [],
+                    "fields_file": None, "result_file": None, "blocked_materials": names,
+                }
+            else:
+                normalized = None
             extractor_spec = get_extractor_spec(item_id)
-            sources = select_input_documents(extractor_spec, parsed)
-            extractor_input: Path | tuple[Path, ...] = sources[0] if len(sources) == 1 else sources
-            with audit_artifact_scope(item_dir):
-                fields = extractor_spec.extractor(extractor_input)
-                rule_result = get_rule_spec(item_id).rule(fields)
-            persisted_fields = portable_artifact_fields(fields)
-            write_json(fields_file, persisted_fields, overwrite=True)
-            write_json(
-                result_file,
-                {
-                    "item_id": item_id,
-                    "item_name": item_name,
-                    "source_document": _serialize_sources(sources, parsed.parent),
-                    "passed": bool(rule_result.get("passed")),
-                    "result": rule_result,
-                },
-                overwrite=True,
-            )
-            normalized = _normalize_success(
-                item_id=item_id,
-                fields=fields,
-                rule_result=rule_result,
-                sources=sources,
-                fields_file=fields_file,
-                result_file=result_file,
-                output_root=output.parent,
-                run_root=parsed.parent,
-            )
+            if normalized is None:
+                sources = select_input_documents(extractor_spec, parsed)
+                extractor_input: Path | tuple[Path, ...] = sources[0] if len(sources) == 1 else sources
+                with audit_artifact_scope(item_dir):
+                    fields = extractor_spec.extractor(extractor_input)
+                    rule_result = get_rule_spec(item_id).rule(fields)
+                persisted_fields = portable_artifact_fields(fields)
+                write_json(fields_file, persisted_fields, overwrite=True)
+                write_json(
+                    result_file,
+                    {
+                        "item_id": item_id,
+                        "item_name": item_name,
+                        "source_document": _serialize_sources(sources, parsed.parent),
+                        "passed": bool(rule_result.get("passed")),
+                        "result": rule_result,
+                    },
+                    overwrite=True,
+                )
+                normalized = _normalize_success(
+                    item_id=item_id,
+                    fields=fields,
+                    rule_result=rule_result,
+                    sources=sources,
+                    fields_file=fields_file,
+                    result_file=result_file,
+                    output_root=output.parent,
+                    run_root=parsed.parent,
+                )
         except RequiredDocumentNotFoundError as error:
             reason_code = (
                 "blocked_by_parse_error"
@@ -261,7 +289,7 @@ def run_unit_audits(
             normalized = {
                 "item_id": item_id,
                 "item_name": item_name,
-                "status": "failed",
+                "status": "skipped",
                 "reason_code": reason_code,
                 "message": message,
                 "source_documents": [],
@@ -281,11 +309,23 @@ def run_unit_audits(
         except Exception as error:
             normalized = _exception_result(item_id, "execution_error", error, parsed.parent)
 
-        # A completed item is not published until its LLM step has returned. The
-        # callback is deliberately outside the rule/extractor try block so even
-        # missing-document and extraction-error outcomes go through the model.
+        if normalized.get("reason_code") == "extraction_error":
+            for check in material_checks:
+                if check["material"] in normalized["message"] and check["status"] == "available":
+                    check["status"] = "format_error"
+                    check["message"] = "材料可读取，但字段或表格结构无法核验"
+                if check["material"] in normalized["message"] and item_id not in check["blocked_items"]:
+                    check["blocked_items"].append(item_id)
+        # Missing inputs and manual-review outcomes have deterministic explanations;
+        # do not spend another model call narrating the same material problem.
         narration: dict[str, object] | None = None
-        if on_item_ready is not None:
+        deterministic = normalized["status"] in {"skipped", "needs_review"} or item_id.startswith("DCZ-")
+        if deterministic:
+            narration = {"status": "skipped", "text": normalized["message"],
+                         "error_code": "material_check" if item_id.startswith("DCZ-") else normalized.get("reason_code"),
+                         "usage": {}, "cached": False}
+            normalized["ai_narration"] = narration
+        if on_item_ready is not None and not deterministic:
             if not rule_result:
                 rule_result = {
                     "passed": False,
@@ -330,6 +370,9 @@ def run_unit_audits(
                 # AI metadata is an attachment only; fixed rule status/reason stay unchanged.
                 normalized["ai_narration"] = deepcopy(narration)
 
+        scope = audit_check_scope(item_id)
+        if scope:
+            normalized["check_scope"] = scope
         results.append(normalized)
         if on_event:
             on_event(
@@ -348,7 +391,7 @@ def run_unit_audits(
             )
 
     counts = dict(sorted(Counter(str(item["status"]) for item in results).items()))
-    return {"item_count": len(items), "counts": counts, "items": results}
+    return {"item_count": len(items), "counts": counts, "items": results, "material_checks": material_checks}
 
 
 def _exception_result(
@@ -361,7 +404,7 @@ def _exception_result(
     return {
         "item_id": item_id,
         "item_name": audit_item_name(item_id),
-        "status": "failed",
+        "status": "needs_review" if reason_code in {"extraction_error", "multiple_documents"} else "failed",
         "reason_code": reason_code,
         "message": message,
         "source_documents": [],

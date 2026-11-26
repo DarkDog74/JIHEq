@@ -9,6 +9,7 @@ secrets.env*
 # 注意：output/单系统/.state/model_config.json 里存着明文 API Key
 output/
 release/
+.codex-work/
 
 # ============ 评测原始数据（含甲方系统材料，勿入库）============
 评估集201/

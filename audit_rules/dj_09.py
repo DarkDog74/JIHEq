@@ -109,6 +109,11 @@ def audit_dj_09(fields: Mapping[str, Any]) -> dict[str, Any]:
     )
 
     issues: list[str] = []
+    for label, rows in (("资产清单", inventory), ("定级报告", report)):
+        for index, row in enumerate(rows, start=1):
+            empty = [field for field in ASSET_FIELDS if not row[field]]
+            if empty:
+                issues.append(f"{label}第{index}条资产必填字段为空：{'、'.join(empty)}")
     if mismatches:
         issues.append(
             f"{len(mismatches)}条资产的字段不一致"
