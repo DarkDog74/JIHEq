@@ -8,6 +8,7 @@ import FilingInformation from './FilingInformation.vue'
 import ComplianceAssessment from './ComplianceAssessment.vue'
 import ThreeSyncReport from './ThreeSyncReport.vue'
 import AuditItemSettings from './AuditItemSettings.vue'
+import GradingReference from './GradingReference.vue'
 import './audit-history.css'
 import './material-checks.css'
 import type {
@@ -30,7 +31,7 @@ const emit = defineEmits<{ logout: []; unauthorized: [] }>()
 const lifecycle = new AbortController()
 const jobStorageKey = `audit-current-job:${props.user.id}`
 
-type View = 'home' | 'history' | 'audit-config' | 'running' | 'results' | 'settings' | 'generation' | 'filing' | 'compliance' | 'three-sync' | 'agent'
+type View = 'home' | 'history' | 'grading-reference' | 'grading-assignment' | 'audit-config' | 'running' | 'results' | 'settings' | 'generation' | 'filing' | 'compliance' | 'three-sync' | 'agent'
 type LiveAiStatus = 'pending' | 'streaming' | 'completed' | 'failed' | 'skipped' | 'program'
 type LiveItemKind = 'pending' | 'ai' | 'program'
 type LiveAiItem = {
@@ -70,7 +71,7 @@ const generationEditor = ref<InstanceType<typeof ReportGeneration> | null>(null)
 const filingEditor = ref<InstanceType<typeof FilingInformation> | null>(null)
 const complianceEditor = ref<InstanceType<typeof ComplianceAssessment> | null>(null)
 const threeSyncEditor = ref<InstanceType<typeof ThreeSyncReport> | null>(null)
-function switchFeature(target: 'home' | 'history' | 'audit-config' | 'generation' | 'filing' | 'compliance' | 'three-sync' | 'agent') {
+function switchFeature(target: 'home' | 'history' | 'grading-reference' | 'grading-assignment' | 'audit-config' | 'generation' | 'filing' | 'compliance' | 'three-sync' | 'agent') {
   if (view.value === target) return
   if (view.value === 'generation' && generationEditor.value?.hasUnsavedChanges()
       && !window.confirm('报告有未保存修改，是否离开？')) return
@@ -81,6 +82,8 @@ function switchFeature(target: 'home' | 'history' | 'audit-config' | 'generation
   if (view.value === 'three-sync' && threeSyncEditor.value?.hasUnsavedChanges()
       && !window.confirm('三同步报告有未保存修改，是否离开？')) return
   view.value = target
+  if (target === 'grading-reference') { window.history.replaceState(null, '', '#system-units'); return }
+  if (target === 'grading-assignment') { window.history.replaceState(null, '', '#evaluation-tables'); return }
   if (target === 'audit-config') { window.history.replaceState(null, '', '#audit-config'); return }
   if (target === 'generation' || target === 'filing' || target === 'compliance' || target === 'three-sync') lastGenerationView.value = target
   window.history.replaceState(null, '', target === 'history' ? '#history' : target === 'three-sync' ? '#three-sync' : target === 'compliance' ? '#compliance' : target === 'agent' ? '#agent' : target === 'generation' ? '#generation' : target === 'filing' ? '#filing' : window.location.pathname)
@@ -1044,6 +1047,8 @@ function updateMotionPreference(event: MediaQueryListEvent | MediaQueryList) {
 }
 
 onMounted(async () => {
+  if (['#grading-reference','#system-units'].includes(window.location.hash)) view.value = 'grading-reference'
+  if (window.location.hash === '#evaluation-tables') view.value = 'grading-assignment'
   if (window.location.hash === '#audit-config' && props.user.role === 'admin') view.value = 'audit-config'
   motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
   updateMotionPreference(motionPreference)
@@ -1079,6 +1084,7 @@ onBeforeUnmount(() => {
       <nav v-if="view !== 'running'" class="feature-nav" aria-label="功能导航"><button :class="{ active: !['generation','filing','compliance','three-sync'].includes(view) }" @click="switchFeature('home')">材料稽核</button><button :class="{ active: ['generation','filing','compliance','three-sync'].includes(view) }" @click="switchFeature(lastGenerationView)">材料生成</button></nav>
       <button v-if="user.role === 'admin' && !['running','settings','generation','filing','compliance','three-sync'].includes(view)" class="header-link-btn" @click="enterSettings">模型配置</button>
       <button v-if="view !== 'running'" class="header-link-btn" @click="switchFeature('agent')">运维助手</button>
+      <button v-if="view !== 'running'" class="header-link-btn" @click="switchFeature('grading-reference')">定级依据</button>
       <button v-if="view !== 'running'" class="header-link-btn" @click="enterHistory">历史记录</button>
       <button v-if="user.role === 'admin' && view !== 'running'" class="header-link-btn" @click="switchFeature('audit-config')">稽核项配置</button>
       <span class="account-name">{{ user.username }}</span><button class="header-link-btn" @click="emit('logout')">退出登录</button>
@@ -1092,7 +1098,8 @@ onBeforeUnmount(() => {
         <button :class="{ active: view === 'compliance' }" :aria-current="view === 'compliance' ? 'page' : undefined" @click="switchFeature('compliance')">符合性评测表</button>
         <button :class="{ active: view === 'three-sync' }" :aria-current="view === 'three-sync' ? 'page' : undefined" @click="switchFeature('three-sync')">三同步报告</button>
       </nav>
-      <AuditItemSettings v-if="view === 'audit-config' && user.role === 'admin'" :csrf-token="csrfToken" @saved="loadHealth" @unauthorized="emit('unauthorized')" />
+      <GradingReference v-if="view === 'grading-reference' || view === 'grading-assignment'" :page="view === 'grading-reference' ? 'units' : 'assignments'" @navigate="switchFeature($event === 'units' ? 'grading-reference' : 'grading-assignment')" @unauthorized="emit('unauthorized')" />
+      <AuditItemSettings v-else-if="view === 'audit-config' && user.role === 'admin'" :csrf-token="csrfToken" @saved="loadHealth" @unauthorized="emit('unauthorized')" />
       <ReportGeneration v-else-if="view === 'generation'" ref="generationEditor" :csrf-token="csrfToken" :is-admin="user.role === 'admin'" @unauthorized="emit('unauthorized')" />
       <FilingInformation v-else-if="view === 'filing'" ref="filingEditor" :csrf-token="csrfToken" :is-admin="user.role === 'admin'" @unauthorized="emit('unauthorized')" />
       <ComplianceAssessment v-else-if="view === 'compliance'" ref="complianceEditor" :csrf-token="csrfToken" @unauthorized="emit('unauthorized')" />

@@ -69,8 +69,8 @@ class ReportGenerationTests(unittest.TestCase):
 
     def test_classification_dropdown_paths_and_cross_type_validation(self):
         schema = gen.schema()
-        self.assertEqual(len(gen.CLASSIFICATION['types']), 30)
-        self.assertEqual(sum(len(v) for v in gen.UNIT_OPTIONS.values()), 119)
+        self.assertEqual(len(gen.CLASSIFICATION['types']), 34)
+        self.assertEqual(sum(len(v) for v in gen.UNIT_OPTIONS.values()), 129)
         self.assertIn('业务支撑网网管系统 / 其它网管系统', schema['unitOptionsByType']['支撑网'])
         self.assertIn('其他', schema['unitOptionsByType']['其他'])
         self.assertIn('其他', schema['unitOptionsByType']['集中化安全管理系统'])

@@ -133,7 +133,7 @@ class DJ01ExtractorTests(unittest.TestCase):
             self.assertTrue(staged.is_file())
             payload = json.loads(staged.read_text(encoding="utf-8"))
             self.assertEqual(
-                payload["输入文档"],
+                [value.replace('\\', '/') for value in payload["输入文档"]],
                 ["parsed/定级报告.md", "parsed/符合性评测表.md"],
             )
             self.assertEqual(payload["评测表网络类型"], fields["评测表网络类型"])
@@ -146,77 +146,38 @@ class DJ01ExtractorTests(unittest.TestCase):
 
 
 class DJ01StandardSectionTests(unittest.TestCase):
-    def test_locates_section_from_assessment_title(self) -> None:
-        # FHX-03 标题取词 → 类型 → 细化指标章节原文
-        result = extract_dj_01_data(REPORT, CLOUD_ASSESSMENT)
-        section = result["细化指标章节"]
-        self.assertEqual(section["匹配状态"], "评测表标题命中")
-        self.assertEqual(section["专用章节号"], "6.17")
-        self.assertEqual(section["专用章节标题"], "互联网云服务平台")
-        self.assertIn("表47", section["专用章节原文"])
-        self.assertIn("付费用户数", section["专用章节原文"])
-        self.assertIn("表90", section["通用章节原文"])
+    def test_current_snapshot_instead_of_old_generic_section(self):
+        data = extract_dj_01_data(REPORT, CLOUD_ASSESSMENT)['定级依据']
+        self.assertEqual(data['参考版本']['system_version'], 'V261210.1')
+        self.assertEqual(data['分类路径'], ['互联网云服务平台'])
+        self.assertIn('标准机架数', data['赋值规则原文'])
+        self.assertNotIn('其他业务系统', data['赋值规则原文'])
 
-    def test_supports_annual_prefix_and_half_width_dash(self) -> None:
-        result = extract_dj_01_data(
-            REPORT,
-            assessment_markdown("2025年度通信网络安全防护符合性评测表-互联网云服务平台"),
-        )
-        self.assertEqual(result["评测表网络类型"], "互联网云服务平台")
-        self.assertEqual(result["细化指标章节"]["专用章节号"], "6.17")
+    def test_supports_annual_prefix_and_half_width_dash(self):
+        data = extract_dj_01_data(REPORT, assessment_markdown('2025年度通信网络安全防护符合性评测表-互联网云服务平台'))
+        self.assertEqual(data['定级依据']['分类路径'], ['互联网云服务平台'])
 
-    def test_subtype_keyword_maps_through_taxonomy(self) -> None:
-        # 横线后是 A/B 类单元名（如 5G核心网）时，经系统类型划分归到网络类型
-        result = extract_dj_01_data(
-            REPORT, assessment_markdown("通信网络安全防护符合性评测表－5G核心网")
-        )
-        self.assertEqual(result["细化指标章节"]["匹配状态"], "评测表标题命中")
-        self.assertEqual(result["细化指标章节"]["专用章节号"], "6.3")
-        self.assertEqual(result["细化指标章节"]["专用章节标题"], "移动通信网")
+    def test_subtype_keyword_keeps_full_scope_path(self):
+        data = extract_dj_01_data(REPORT, assessment_markdown('通信网络安全防护符合性评测表－5G核心网'))['定级依据']
+        self.assertEqual(data['分类路径'][-1], '5G核心网')
+        self.assertEqual(data['分类路径'][0], '移动通信网')
+        self.assertTrue(data['候选赋值规则'])
 
-    def test_other_keyword_falls_to_generic_section(self) -> None:
-        result = extract_dj_01_data(
-            REPORT, assessment_markdown("通信网络安全防护符合性评测表－其他")
-        )
-        section = result["细化指标章节"]
-        self.assertEqual(section["匹配状态"], "评测表标题命中")
-        self.assertEqual(section["专用章节号"], "6.30")
-        self.assertEqual(section["专用章节标题"], "其他业务系统")
-        self.assertIn("表90", section["专用章节原文"])
+    def test_other_is_only_used_when_explicitly_selected(self):
+        data = extract_dj_01_data(REPORT, assessment_markdown('通信网络安全防护符合性评测表－其他'))['定级依据']
+        self.assertEqual(data['分类路径'], ['其他'])
+        self.assertTrue(data['候选赋值规则'])
 
-    def test_unknown_keyword_reports_generic_section_only(self) -> None:
-        # 类型词在系统类型划分中定位不到：只给通用赋值表并标注未匹配
-        result = extract_dj_01_data(
-            REPORT, assessment_markdown("通信网络安全防护符合性评测表－魔法平台")
-        )
-        section = result["细化指标章节"]
-        self.assertEqual(section["匹配状态"], "未匹配专用章节")
-        self.assertIsNone(section["专用章节原文"])
-        self.assertIsNone(section["专用章节号"])
-        self.assertIn("魔法平台", section["匹配依据"])
-        self.assertIn("网络/系统单元的社会影响力赋值", section["通用章节原文"])
+    def test_unknown_keyword_never_gets_generic_rules(self):
+        data = extract_dj_01_data(REPORT, assessment_markdown('通信网络安全防护符合性评测表－魔法平台'))['定级依据']
+        self.assertEqual(data['匹配状态'], '分类未唯一匹配')
+        self.assertEqual(data['候选赋值规则'], [])
 
-    def test_missing_reference_documents_raise_extraction_error(self) -> None:
-        original_taxonomy = dj_01_module._TAXONOMY_PATH
-        original_standard = dj_01_module._STANDARD_PATH
-        try:
-            dj_01_module._TAXONOMY_PATH = Path(tempfile.gettempdir()) / "不存在的类型划分.json"
-            dj_01_module._load_type_candidates.cache_clear()
-            with self.assertRaises(DJ01ExtractionError):
+    def test_missing_snapshot_is_an_explicit_reference_error(self):
+        from unittest.mock import patch
+        with patch.object(dj_01_module, 'context_for_keyword', side_effect=FileNotFoundError('定级依据缺失')):
+            with self.assertRaises(FileNotFoundError):
                 extract_dj_01_data(REPORT, CLOUD_ASSESSMENT)
 
-            dj_01_module._TAXONOMY_PATH = original_taxonomy
-            dj_01_module._STANDARD_PATH = Path(tempfile.gettempdir()) / "不存在的细化指标.md"
-            dj_01_module._load_type_candidates.cache_clear()
-            dj_01_module._load_standard_sections.cache_clear()
-            with self.assertRaises(DJ01ExtractionError):
-                extract_dj_01_data(REPORT, CLOUD_ASSESSMENT)
-        finally:
-            dj_01_module._TAXONOMY_PATH = original_taxonomy
-            dj_01_module._STANDARD_PATH = original_standard
-            dj_01_module._load_type_candidates.cache_clear()
-            dj_01_module._load_standard_sections.cache_clear()
-
-
-if __name__ == "__main__":
+if __name__ == '__main__':
     unittest.main()

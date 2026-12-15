@@ -130,93 +130,29 @@ class DJ01RuleTests(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertNotIn("模型调用记录", result)
 
-    def test_prompt_uses_located_sections_when_available(self) -> None:
-        # 提取器已定位章节时：提示词只含专用章节+通用赋值表，不再发送标准全文
-        prompts: list[str] = []
-
-        def fake_chat(prompt: str, max_tokens: int = 4096):
-            prompts.append(prompt)
-            return ModelReply(
-                text=_conclusions(
-                    {"社会影响力": 2, "规模和服务范围": 1, "提供服务的重要性": 2}
-                ),
-                model="fake",
-                elapsed_ms=3,
-            )
-
-        with patch.object(rule_mod, "_chat", side_effect=fake_chat):
+    def test_old_extraction_sections_do_not_override_latest_rules(self):
+        reply = ModelReply(text=_conclusions({'社会影响力':2,'规模和服务范围':1,'提供服务的重要性':2}), model='fake', elapsed_ms=1)
+        with patch.object(rule_mod, '_chat', return_value=reply) as chat:
             result = rule_mod.audit_dj_01(LOCATED_FIELDS)
+        prompt = chat.call_args.args[0]
+        self.assertTrue(result['passed'])
+        self.assertIn('V261210.1', prompt)
+        self.assertIn('标准机架数', prompt)
+        self.assertNotIn('测试用节选', prompt)
+        self.assertNotIn('通用赋值方法：其他业务系统', prompt)
+        self.assertEqual(result['标准章节']['参考版本']['system_version'], 'V261210.1')
 
-        self.assertTrue(result["passed"])
-        prompt = prompts[0]
-        self.assertIn("专用标准章节：6.17 互联网云服务平台", prompt)
-        self.assertIn("类型定位依据", prompt)
-        self.assertIn("通用赋值方法：其他业务系统", prompt)
-        self.assertIn("测试用节选", prompt)
-        # 全文才有的章节不得进入提示词
-        self.assertNotIn("固定通信网", prompt)
-        self.assertNotIn("骨干直联点", prompt)
-        self.assertEqual(result["标准章节"]["专用章节"], "6.17 互联网云服务平台")
-        self.assertEqual(result["标准章节"]["匹配状态"], "评测表标题命中")
+    def test_unknown_classification_requires_review_without_model(self):
+        with patch.object(rule_mod, '_chat') as chat:
+            result = rule_mod.audit_dj_01({**FIELDS, '评测表网络类型':'魔法平台'})
+        self.assertTrue(result['review_required'])
+        chat.assert_not_called()
 
-    def test_prompt_uses_generic_method_only_when_no_specific_section(self) -> None:
-        unmatched = {
-            **FIELDS,
-            "评测表网络类型": "魔法平台",
-            "细化指标章节": {
-                "匹配状态": "未匹配专用章节",
-                "匹配依据": "评测表标题的网络类型“魔法平台”未在《系统类型划分》中唯一定位",
-                "专用章节号": None,
-                "专用章节标题": None,
-                "专用章节原文": None,
-                "通用章节原文": "## 6.30 其他业务系统\n（测试用节选：表90）",
-            },
-        }
-        prompts: list[str] = []
+    def test_old_json_without_location_uses_current_scope_only(self):
+        material, detail = rule_mod._standard_material(FIELDS)
+        self.assertIn('V261210.1', material)
+        self.assertNotIn('固定通信网', material)
+        self.assertEqual(detail['分类路径'], ['互联网云服务平台'])
 
-        def fake_chat(prompt: str, max_tokens: int = 4096):
-            prompts.append(prompt)
-            return ModelReply(
-                text=_conclusions(
-                    {"社会影响力": 2, "规模和服务范围": 1, "提供服务的重要性": 2}
-                ),
-                model="fake",
-                elapsed_ms=3,
-            )
-
-        with patch.object(rule_mod, "_chat", side_effect=fake_chat):
-            result = rule_mod.audit_dj_01(unmatched)
-
-        self.assertTrue(result["passed"])
-        prompt = prompts[0]
-        self.assertIn("未定位到专用章节", prompt)
-        self.assertIn("通用赋值方法：其他业务系统", prompt)
-        self.assertNotIn("专用标准章节", prompt)
-        self.assertIsNone(result["标准章节"]["专用章节"])
-
-    def test_prompt_falls_back_to_full_standard_without_location_field(self) -> None:
-        # 旧字段 JSON（无细化指标章节键）回退标准全文，保持历史行为
-        prompts: list[str] = []
-
-        def fake_chat(prompt: str, max_tokens: int = 4096):
-            prompts.append(prompt)
-            return ModelReply(
-                text=_conclusions(
-                    {"社会影响力": 2, "规模和服务范围": 1, "提供服务的重要性": 2}
-                ),
-                model="fake",
-                elapsed_ms=3,
-            )
-
-        with patch.object(rule_mod, "_chat", side_effect=fake_chat):
-            result = rule_mod.audit_dj_01(FIELDS)
-
-        self.assertTrue(result["passed"])
-        prompt = prompts[0]
-        self.assertIn("## 6.2 固定通信网", prompt)
-        self.assertNotIn("类型定位依据", prompt)
-        self.assertNotIn("标准章节", result)
-
-
-if __name__ == "__main__":
+if __name__ == '__main__':
     unittest.main()

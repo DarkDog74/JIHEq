@@ -1,20 +1,16 @@
 """Source-backed report suggestions; never creates audit jobs or stores credentials."""
-import importlib.util
 import json
 from pathlib import Path
 import re
 import time
 import logging
 import httpx
+from core.grading_reference import authoring_context
 from .model_config import load_model_config, build_auth_headers, build_endpoint, merge_extra, build_thinking_params, parse_extra_body
 from .llm_transport import consume_stream
 from . import model_debug
 
 HERE = Path(__file__).resolve().parents[1] / 'templates/assignment'
-CORPUS = json.loads((HERE/'corpus.json').read_text(encoding='utf-8'))
-spec = importlib.util.spec_from_file_location('assignment_retrieval', HERE/'retrieval.py')
-retrieval = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(retrieval)
 logger = logging.getLogger(__name__)
 REASON_FIELDS = {'I': ('iReason', '社会影响力赋值理由'), 'R': ('rReason', '规模和服务范围赋值理由'), 'V': ('vReason', '服务重要性赋值理由')}
 
@@ -27,7 +23,7 @@ def context_for(fields, require_reasons=True):
         raise ValueError('请先填写至少一项赋值理由')
     reasons = {label: fields.get(key, '') for key, label in REASON_FIELDS.values()}
     description = '\n'.join(label + '：' + value for label, value in reasons.items() if value)
-    context = retrieval.retrieve(fields['networkType'], parts[-1], description, parts[0], corpus=CORPUS)
+    context = authoring_context(fields['networkType'], parts[-1], parts[0])
     context['reasons'] = reasons
     return context
 
@@ -112,6 +108,9 @@ def checked_result(reply, context):
             raise RuntimeError('模型未返回有效的简短说明，请重试')
         if not context['reasons'].get(REASON_FIELDS[symbol][1], '').strip():
             value, reason = None, '尚未填写该项赋值理由。'
+        element_key = dict(I='social_impact', R='scale_scope', V='service_importance')[symbol]
+        if context.get('tables') is not None and not any(t.get('element') == element_key for t in context['tables']):
+            value, reason = None, '当前分类未配置该要素赋值规则，需人工校核。'
         elements.append(dict(element=symbol, value=value, reason=reason.strip()))
     return dict(elements=elements, status='complete' if all(item['value'] is not None for item in elements) else 'needs_information')
 

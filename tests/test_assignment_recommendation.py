@@ -7,6 +7,7 @@ import httpx
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from unittest.mock import patch
 from platform_app import assignment_recommendation as ar
+from core.grading_reference import nodes, authoring_context
 from tests.test_report_generation import complete_draft
 
 
@@ -120,8 +121,9 @@ class AssignmentRecommendationTests(unittest.TestCase):
         self.assertTrue(all('数据来源' not in e['description'] for e in result['elements']))
 
     def test_classification_switches_do_not_fail_for_optional_extra_advice(self):
-        for route in ar.CORPUS['routes']:
-            fields = dict(networkType=route['system_type'],unitType=route['a_unit']+(' / '+route['unit'] if route['unit']!=route['a_unit'] else ''))
+        for node,path in nodes():
+            if len(path) < 2: continue
+            fields = dict(networkType=path[0]['name'], unitType=' / '.join(n['name'] for n in path[1:]))
             reply = {'elements':[dict(element=s,description='请提供数据来源和统计截止时间。',items=[],note='') for s in 'IRV']}
             with patch.object(ar, 'call_model', return_value=reply):
                 result = ar.writing_guidance(fields)
@@ -131,11 +133,15 @@ class AssignmentRecommendationTests(unittest.TestCase):
     def reply(self, context):
         return {'elements': [{'element':key,'value':1,'reason':'测试理由'} for key in 'IRV']}
 
-    def test_all_119_classifications_retrieve_expected_rules(self):
-        for route in ar.CORPUS['routes']:
-            ctx = ar.retrieval.retrieve(route['system_type'], route['unit'], '测试描述', route['a_unit'], corpus=ar.CORPUS)
-            self.assertEqual(ctx['rule_set_id'], route['rule_set_id'])
-        self.assertEqual(self.context()['rule_set_id'], 'sec-6.11')
+    def test_all_current_classifications_retrieve_only_explicit_scope_candidates(self):
+        for node,path in nodes():
+            if len(path) < 2: continue
+            ctx = authoring_context(path[0]['name'], node['name'], path[1]['name'])
+            self.assertEqual(ctx['rule_set_id'], node['id'])
+            self.assertEqual(ctx['reference_version']['system_version'], 'V261210.1')
+            self.assertFalse(ctx['fallback_to_other'])
+            ids = {n['id'] for n in path}
+            self.assertTrue(all(any(s['target_id'] in ids for s in r['scopes']) for r in ctx['tables']))
 
     def test_simple_results_do_not_require_evidence_and_blank_reason_blocks_score(self):
         context = self.context()

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from typing import Any, Mapping
+from core.grading_reference import taxonomy
 
 from core.model_client import (
     ModelCallError,
@@ -135,8 +136,9 @@ def audit_dj_10(fields: Mapping[str, Any]) -> dict[str, Any]:
 
     # 一致且路径合法才通过；明确不一致判失败，信息或服务异常转人工。
     try:
-        standard_text = load_reference("系统类型划分")
-    except ReferenceDocumentMissingError as error:
+        current_catalog = taxonomy()
+        standard_text = json.dumps(current_catalog, ensure_ascii=False)
+    except (ReferenceDocumentMissingError, OSError, ValueError, KeyError) as error:
         return failed_result("DJ-10", [str(error)], "无法按《系统类型划分》分类：参考标准缺失", review_required=True, reason_code='reference_unavailable', )
 
     try:
@@ -155,7 +157,7 @@ def audit_dj_10(fields: Mapping[str, Any]) -> dict[str, Any]:
     )
     reply = None
     try:
-        reply = _chat(prompt, max_tokens=512)
+        reply = _chat(prompt, max_tokens=None)
         payload = extract_json_object(reply.text)
     except (ModelNotConfiguredError, ModelCallError) as error:
         return failed_result(
@@ -174,6 +176,7 @@ def audit_dj_10(fields: Mapping[str, Any]) -> dict[str, Any]:
     selected_path = _selected_path(payload)
     selected_label = _selected_label(payload)
     detail = {
+        "参考版本": current_catalog['metadata'],
         "模型判断是否一致": belongs,
         "匹配层级": payload.get("匹配层级"),
         "网络类型": payload.get("网络类型"),

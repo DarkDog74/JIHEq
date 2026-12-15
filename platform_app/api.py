@@ -662,6 +662,12 @@ def job_report(job_id: str) -> FileResponse:
 from .report_generation import router as report_generation_router
 
 app.include_router(report_generation_router)
+
+
+@app.get('/api/grading-reference')
+def grading_reference(user: dict = Depends(current_user)):
+    from core.grading_reference import load_reference
+    return load_reference()
 from .filing_information import router as filing_information_router
 app.include_router(filing_information_router)
 from .compliance_assessment import router as compliance_assessment_router

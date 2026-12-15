@@ -54,7 +54,8 @@ async def import_asset_excel(request: Request, filename: str = ''):
 
 
 STORE_PATH = STATE_ROOT / "report-generation.db"
-CLASSIFICATION = json.loads((Path(__file__).resolve().parents[1] / "templates/system-classification.json").read_text(encoding="utf-8-sig"))
+from core.grading_reference import taxonomy
+CLASSIFICATION = taxonomy()
 UNIT_OPTIONS = {
     network: [value for row in CLASSIFICATION['tree'][network]
               for value in [row['A类单元'], *[row['A类单元'] + ' / ' + b for b in row['B类单元']]]]

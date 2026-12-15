@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Mapping
+from core.grading_reference import load_reference
 
 from .registry import register_rule
 
@@ -33,17 +34,8 @@ def round_one(value: float) -> float:
 
 
 def level_for_k(k_value: float) -> int | None:
-    if 1 <= k_value < 1.5:
-        return 1
-    if 1.5 <= k_value < 2.5:
-        return 2
-    if 2.5 <= k_value < 4:
-        return 3
-    if 4 <= k_value < 4.5:
-        return 4
-    if 4.5 <= k_value <= 5:
-        return 5
-    return None
+    from core.grading_reference import level_for_k as reference_level
+    return reference_level(k_value)
 
 
 @register_rule("DJ-02", required_fields=REQUIRED_FIELDS)
@@ -135,6 +127,7 @@ def audit_dj_02(fields: Mapping[str, Any]) -> dict[str, Any]:
 
     return {
         "item_id": "DJ-02",
+        "参考版本": load_reference()['metadata'],
         "passed": passed,
         "inputs": {field: fields.get(field) for field in REQUIRED_FIELDS},
         "formula": "Round1{Log2[α×2^I + β×2^R + γ×2^V]}",

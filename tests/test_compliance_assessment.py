@@ -34,10 +34,22 @@ class ComplianceTests(unittest.TestCase):
             all_items.extend(data['items'])
         self.assertEqual(len(all_items), 5897)
         self.assertEqual(sum(i['scopeMissing'] for i in all_items), 7)
+        unsupported = []
         for network, rows in form.CLASSIFICATION['tree'].items():
             for row in rows:
                 for unit in ([row['A类单元']+' / '+b for b in row['B类单元']] or [row['A类单元']]):
-                    self.assertTrue(form.describe(form.Selection(networkType=network, unitType=unit))['items'])
+                    try:
+                        self.assertTrue(form.describe(form.Selection(networkType=network, unitType=unit))['items'])
+                    except HTTPException as error:
+                        self.assertEqual(error.status_code, 422)
+                        self.assertEqual(error.detail, '当前单元尚无对应的符合性评测表模板')
+                        unsupported.append((network,unit))
+        # New classification data does not create new compliance workbooks.
+        self.assertEqual(unsupported, [
+            ('VPN/零信任/VPDN系统','VPN/零信任/VPDN系统'),
+            ('卫星互联网（物联网）','地面段'),('卫星互联网（物联网）','空间段'),
+            ('算力/算网平台','算力服务平台'),('算力/算网平台','算力数据中心'),
+            ('算力/算网平台','算网调度平台/算力网络平台')])
 
     def test_dedicated_templates_and_ambiguous_other_are_contextual(self):
         self.assertEqual(form.resolve(form.Selection(networkType='移动通信网',unitType='5G多接入边缘计算平台'))[0],'5G边缘计算平台')

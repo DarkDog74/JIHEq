@@ -79,7 +79,7 @@ class Phase1ModelTests(unittest.TestCase):
 
     def test_model_outages_are_review_for_all_affected_rules(self):
         reasons = [{'要素': k, '理由原文': '原文', '报告赋值': 2} for k in ('社会影响力','规模和服务范围','提供服务的重要性')]
-        cases = [(dj_01, 'audit_dj_01', {'赋值理由': reasons}),
+        cases = [(dj_01, 'audit_dj_01', {'赋值理由': reasons, '评测表网络类型': '互联网云服务平台'}),
                  (dj_10, 'audit_dj_10', {'系统概述': '系统提供业务服务'}),
                  (stb_00, 'audit_stb_00', {'三同步正文': '存量系统', '图片文件': [], '三同步报告存在': True}),
                  (fx_11, 'audit_fx_11', {'脆弱性识别章节文本': '识别对象'})]
@@ -98,7 +98,7 @@ class Phase1ModelTests(unittest.TestCase):
 
     def test_dj01_invalid_scores_not_coerced_or_classified_as_business_failures(self):
         elements = ('社会影响力','规模和服务范围','提供服务的重要性')
-        fields = {'赋值理由':[{'要素':k,'理由原文':'事实','报告赋值':2} for k in elements]}
+        fields = {'评测表网络类型':'互联网云服务平台','赋值理由':[{'要素':k,'理由原文':'事实','报告赋值':2} for k in elements]}
         for value in (None, True, 2.5, '2', 0, 6):
             payload = {'要素结论':[{'要素':k,'标准赋值':value,'依据':'标准'} for k in elements]}
             with self.subTest(value=value), patch.object(dj_01,'_chat',return_value=reply(payload)):
@@ -106,7 +106,7 @@ class Phase1ModelTests(unittest.TestCase):
 
     def test_dj01_confirmed_mismatch_still_fails(self):
         elements = ('社会影响力','规模和服务范围','提供服务的重要性')
-        fields = {'赋值理由':[{'要素':k,'理由原文':'事实','报告赋值':2} for k in elements]}
+        fields = {'评测表网络类型':'互联网云服务平台','赋值理由':[{'要素':k,'理由原文':'事实','报告赋值':2} for k in elements]}
         payload = {'要素结论':[{'要素':k,'标准赋值':3,'依据':'标准'} for k in elements]}
         with patch.object(dj_01,'_chat',return_value=reply(payload)):
             result=dj_01.audit_dj_01(fields)
