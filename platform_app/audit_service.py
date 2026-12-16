@@ -320,7 +320,7 @@ def run_unit_audits(
         # do not spend another model call narrating the same material problem.
         narration: dict[str, object] | None = None
         deterministic = normalized["status"] in {"skipped", "needs_review"} or item_id.startswith("DCZ-")
-        if deterministic:
+        if deterministic and on_item_ready is not None:
             narration = {"status": "skipped", "text": normalized["message"],
                          "error_code": "material_check" if item_id.startswith("DCZ-") else normalized.get("reason_code"),
                          "usage": {}, "cached": False}

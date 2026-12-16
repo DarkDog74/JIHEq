@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import * as echarts from 'echarts'
 import { animate, stagger } from 'motion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import AgentDemo from './AgentDemo.vue'
 import ReportGeneration from './ReportGeneration.vue'
 import FilingInformation from './FilingInformation.vue'
 import ComplianceAssessment from './ComplianceAssessment.vue'
@@ -12,8 +10,6 @@ import GradingReference from './GradingReference.vue'
 import './audit-history.css'
 import './material-checks.css'
 import type {
-  AiNarration,
-  AiStreamEvent,
   AuditDetail,
   AuditItem,
   AuditProgressEvent,
@@ -31,28 +27,7 @@ const emit = defineEmits<{ logout: []; unauthorized: [] }>()
 const lifecycle = new AbortController()
 const jobStorageKey = `audit-current-job:${props.user.id}`
 
-type View = 'home' | 'history' | 'grading-reference' | 'grading-assignment' | 'audit-config' | 'running' | 'results' | 'settings' | 'generation' | 'filing' | 'compliance' | 'three-sync' | 'agent'
-type LiveAiStatus = 'pending' | 'streaming' | 'completed' | 'failed' | 'skipped' | 'program'
-type LiveItemKind = 'pending' | 'ai' | 'program'
-type LiveAiItem = {
-  itemId: string
-  itemName: string
-  current?: number
-  total?: number
-  kind: LiveItemKind
-  hasAiEvent: boolean
-  visible: boolean
-  status: LiveAiStatus
-  targetText: string
-  displayText: string
-  cached: boolean
-  narration?: AiNarration
-  reasonCode?: string
-  errorType?: string
-  errorMessage?: string
-  finalizedAt?: number
-}
-
+type View = 'home' | 'history' | 'grading-reference' | 'grading-assignment' | 'audit-config' | 'running' | 'results' | 'settings' | 'generation' | 'filing' | 'compliance' | 'three-sync'
 const statusLabels: Record<string, string> = {
   passed: '通过', failed: '不通过', not_applicable: '不适用', skipped: '未执行', needs_review: '需人工校核',
 }
@@ -65,13 +40,13 @@ const auditGroupLabels: Record<string, string> = {
   ZIC: '资产清单',
   ZM: '证明材料',
 }
-const view = ref<View>(window.location.hash === '#history' ? 'history' : window.location.hash === '#three-sync' ? 'three-sync' : window.location.hash === '#compliance' ? 'compliance' : window.location.hash === '#agent' ? 'agent' : window.location.hash === '#filing' ? 'filing' : window.location.hash === '#generation' ? 'generation' : 'home')
+const view = ref<View>(window.location.hash === '#history' ? 'history' : window.location.hash === '#three-sync' ? 'three-sync' : window.location.hash === '#compliance' ? 'compliance' : window.location.hash === '#filing' ? 'filing' : window.location.hash === '#generation' ? 'generation' : 'home')
 const lastGenerationView = ref<'generation' | 'filing' | 'compliance' | 'three-sync'>(view.value === 'three-sync' ? 'three-sync' : view.value === 'compliance' ? 'compliance' : view.value === 'filing' ? 'filing' : 'generation')
 const generationEditor = ref<InstanceType<typeof ReportGeneration> | null>(null)
 const filingEditor = ref<InstanceType<typeof FilingInformation> | null>(null)
 const complianceEditor = ref<InstanceType<typeof ComplianceAssessment> | null>(null)
 const threeSyncEditor = ref<InstanceType<typeof ThreeSyncReport> | null>(null)
-function switchFeature(target: 'home' | 'history' | 'grading-reference' | 'grading-assignment' | 'audit-config' | 'generation' | 'filing' | 'compliance' | 'three-sync' | 'agent') {
+function switchFeature(target: 'home' | 'history' | 'grading-reference' | 'grading-assignment' | 'audit-config' | 'generation' | 'filing' | 'compliance' | 'three-sync') {
   if (view.value === target) return
   if (view.value === 'generation' && generationEditor.value?.hasUnsavedChanges()
       && !window.confirm('报告有未保存修改，是否离开？')) return
@@ -82,11 +57,25 @@ function switchFeature(target: 'home' | 'history' | 'grading-reference' | 'gradi
   if (view.value === 'three-sync' && threeSyncEditor.value?.hasUnsavedChanges()
       && !window.confirm('三同步报告有未保存修改，是否离开？')) return
   view.value = target
+  window.scrollTo(0,0)
   if (target === 'grading-reference') { window.history.replaceState(null, '', '#system-units'); return }
   if (target === 'grading-assignment') { window.history.replaceState(null, '', '#evaluation-tables'); return }
   if (target === 'audit-config') { window.history.replaceState(null, '', '#audit-config'); return }
   if (target === 'generation' || target === 'filing' || target === 'compliance' || target === 'three-sync') lastGenerationView.value = target
-  window.history.replaceState(null, '', target === 'history' ? '#history' : target === 'three-sync' ? '#three-sync' : target === 'compliance' ? '#compliance' : target === 'agent' ? '#agent' : target === 'generation' ? '#generation' : target === 'filing' ? '#filing' : window.location.pathname)
+  window.history.replaceState(null, '', target === 'history' ? '#history' : target === 'three-sync' ? '#three-sync' : target === 'compliance' ? '#compliance' : target === 'generation' ? '#generation' : target === 'filing' ? '#filing' : window.location.pathname)
+}
+const fromHistory = ref(false)
+function displayTime(value: string) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
+}
+function department(value?:string) {
+  return value && !/^[a-f0-9]{32}$/i.test(value) ? value : ''
+}
+function systemName(value:string) {
+  return value?.replace(/-batch-[a-f0-9]{12,}$/i, '') || value
 }
 const sourcePath = ref('')
 const preview = ref<SourcePreview | null>(null)
@@ -103,7 +92,7 @@ const historyError = ref('')
 const historyOpening = ref('')
 const resultJobId = ref('')
 let historyRequest = 0
-const jobStatusLabels: Record<string, string> = { queued: '等待中', running: '处理中', cancelling: '取消中', completed: '已完成', completed_with_errors: '完成但有技术异常', failed: '执行失败', cancelled: '已取消' }
+const jobStatusLabels: Record<string, string> = { queued: '等待中', running: '处理中', cancelling: '取消中', completed: '已完成', completed_with_errors: '已完成，需核对', failed: '执行失败', cancelled: '已取消' }
 const validating = ref(false)
 // 从用户自己的电脑上传文件夹。
 // 浏览器把选中目录下的每个文件连同 webkitRelativePath 逐个传上来，
@@ -119,6 +108,55 @@ const job = ref<Job | null>(null)
 const summary = ref<AuditSummary | null>(null)
 const search = ref('')
 const statusFilter = ref('')
+const reasonFilter = ref('')
+const reviewCounts = computed(() => {
+  const counts: Record<string,number> = {}
+  for (const item of summary.value?.audit.items || []) {
+    const kind = item.analysis?.kind
+    if (kind) counts[kind] = (counts[kind] || 0) + 1
+  }
+  return counts
+})
+type ReportReview = {model:string; groups:{ids:string[];summary:string;action:string}[]}
+const reportReview = ref<ReportReview>()
+const reportBusy = ref(false)
+const reportError = ref('')
+async function analyzeReport(){
+  const record = summary.value
+  if (!record || reportBusy.value) return
+  reportBusy.value=true
+  reportError.value=''
+  try {
+    const source=resultJobId.value ? '/api/jobs/'+resultJobId.value : '/api/systems/'+record.system.id
+    const result=await api<ReportReview>(source+'/analysis?generated_at='+encodeURIComponent(record.generated_at),{method:'POST'})
+    if(summary.value===record) reportReview.value=result
+  } catch(e) {
+    if(summary.value===record) reportError.value=e instanceof Error?e.message:String(e)
+  } finally {
+    if(summary.value===record) reportBusy.value=false
+  }
+}
+function openEvidence(id:string){
+  const item=summary.value?.audit.items.find(i=>i.item_id===id)
+  if(item) void openDetail(item)
+}
+type Advice = {summary:string; action:string; model:string}
+type Review = {loading?:boolean; error?:string; advice?:Advice}
+const reviews = ref<Record<string,Review>>({})
+const review = computed(()=>reviews.value[selectedItem.value?.item_id || ''])
+async function analyze(item:AuditItem) {
+  if (!summary.value) return
+  const cache=reviews.value
+  const id=item.item_id
+  if(cache[id]?.loading) return
+  cache[id]={loading:true}
+  const source=resultJobId.value ? '/api/jobs/'+resultJobId.value : '/api/systems/'+summary.value.system.id
+  const version=encodeURIComponent(summary.value.generated_at)
+  try {
+    const advice=await api<Advice>(source+'/audits/'+id+'/analysis?generated_at='+version,{method:'POST'})
+    cache[id]={advice}
+  } catch(e) { cache[id]={error:e instanceof Error?e.message:String(e)} }
+}
 const groupFilter = ref('')
 const selectedItem = ref<AuditItem | null>(null)
 const selectedDetail = ref<AuditDetail | null>(null)
@@ -192,60 +230,22 @@ const testingModel = ref(false)
 const settingsError = ref('')
 const settingsSaved = ref(false)
 const modelTest = ref<ModelTestResult | null>(null)
-const chartEl = ref<HTMLElement | null>(null)
-const liveAiItems = ref<Record<string, LiveAiItem>>({})
-const liveAiOrder = ref<string[]>([])
-const activeAiItemId = ref('')
-const reducedMotion = ref(false)
-const streamEl = ref<HTMLElement | null>(null)
-let chart: echarts.ECharts | null = null
+const live = ref<Record<string, AuditProgressEvent>>({})
+const recentChecks = computed(() => Object.values(live.value).sort((a,b)=>(b.current||0)-(a.current||0)))
+const finished = computed(() => recentChecks.value.filter(item=>item.type==='audit_complete'))
+const currentCheck = computed(() => recentChecks.value.find(item=>item.type==='audit_started'))
+const statusOrder = ['failed','needs_review','skipped','passed','not_applicable']
+const liveTotal = computed(()=>recentChecks.value[0]?.total || auditItemCount.value)
+const streamOffline = ref(false)
+const resultError = ref('')
+const openingResult = ref(false)
 let events: EventSource | null = null
 let pollTimer: number | null = null
-let typingTimer: number | null = null
-let switchingTimer: number | null = null
-let resultTransitionTimer: number | null = null
-let streamFallbackTimer: number | null = null
-let motionPreference: MediaQueryList | null = null
-let connectedEventJobId = ''
-let pendingResultSystemId = ''
-let sseEndReceived = false
-let streamDisconnected = false
-let streamFallbackReady = false
-let loadingPendingResult = false
-let userWantsStreamAutoScroll = true
-const seenEventIds = new Set<string>()
-const seenAiChunks = new Map<string, Set<string>>()
-const aiEventTypes = new Set(['ai_started', 'ai_delta', 'ai_completed', 'ai_failed'])
-const auditEventTypes = new Set(['audit_started', 'audit_complete'])
-const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl
-  ? new Intl.Segmenter('zh-CN', { granularity: 'grapheme' })
-  : null
-
 const terminalStatuses = new Set(['completed', 'completed_with_errors', 'failed', 'cancelled'])
 const completedJobStatuses = new Set(['completed', 'completed_with_errors'])
-const terminalAiStatuses = new Set<LiveAiStatus>(['completed', 'failed', 'skipped', 'program'])
-const narrationTotal = computed(() => Math.max(
-  auditItemCount.value,
-  liveAiOrder.value.length,
-  ...liveAiOrder.value.map(itemId => Number(liveAiItems.value[itemId]?.total) || 0),
-))
-const narrationCompleted = computed(() => liveAiOrder.value.filter(itemId => {
-  const state = liveAiItems.value[itemId]
-  return Boolean(
-    state?.visible
-    && terminalAiStatuses.has(state.status)
-    && state.displayText === state.targetText,
-  )
-}).length)
-const progressPercent = computed(() => narrationTotal.value
-  ? Math.round(narrationCompleted.value / narrationTotal.value * 100)
-  : 0)
-const materialStageDone = computed(() => liveAiOrder.value.length > 0
-  || ['auditing', 'narrating', 'reporting', 'completed'].includes(job.value?.stage || ''))
-const auditStageDone = computed(() => ['narrating', 'reporting', 'completed'].includes(job.value?.stage || ''))
-const auditStageActive = computed(() => ['auditing', 'narrating'].includes(job.value?.stage || ''))
-const reportStageDone = computed(() => completedJobStatuses.has(job.value?.status || ''))
-const reportStageActive = computed(() => job.value?.stage === 'reporting' && !reportStageDone.value)
+const progressPercent = computed(()=>Math.round(100*(job.value?.progress || 0)))
+const stageIndex = computed(()=>completedJobStatuses.has(job.value?.status || '') ? 3 :
+  job.value?.stage==='reporting' ? 2 : job.value?.stage==='auditing' ? 1 : 0)
 const runningSystemName = computed(() => {
   if (preview.value?.system_name) return preview.value.system_name
   const source = job.value?.source_path?.replace(/\\/g, '/').replace(/\/$/, '')
@@ -260,23 +260,16 @@ const groupedPreview = computed(() => {
 const groups = computed(() => [...new Set((summary.value?.audit.items || []).map(item => item.item_id.split('-')[0]))]
   .sort()
   .map(code => ({ code, label: auditGroupLabels[code] || code })))
-const statuses = computed(() => [...new Set((summary.value?.audit.items || []).map(item => item.status))].sort())
 const filteredItems = computed(() => {
   const query = search.value.trim().toLowerCase()
   return (summary.value?.audit.items || []).filter(item =>
+    (!reasonFilter.value || item.analysis?.kind === reasonFilter.value) &&
     (!statusFilter.value || item.status === statusFilter.value) &&
     (!groupFilter.value || item.item_id.startsWith(`${groupFilter.value}-`)) &&
-    (!query || JSON.stringify(item).toLowerCase().includes(query)),
-  )
+    (!query || [item.item_id,item.item_name,item.message,...(item.issues||[]),...(item.source_documents||[]),extractedPreview(item)].join(' ').toLowerCase().includes(query)),
+  ).sort((a,b)=>statusOrder.indexOf(a.status)-statusOrder.indexOf(b.status))
 })
 const count = (status: string) => summary.value?.audit.counts[status] || 0
-const notApplicableCount = computed(() => count('not_applicable'))
-const passRate = computed(() => {
-  const applicable = count('passed') + count('failed')
-  return applicable ? Math.round(count('passed') / applicable * 100) : 0
-})
-const currentAiItem = computed(() => liveAiItems.value[activeAiItemId.value] || null)
-
 // 部署在反向代理的子路径下时所有请求都要带前缀，前缀来自 vite.config.ts 的
 // base（打包时写死进产物）。去掉尾部斜杠方便拼接。
 const API_BASE = import.meta.env.BASE_URL.replace(/\/$/, '')
@@ -421,393 +414,24 @@ async function runModelTest() {
   }
 }
 
-function clearAiTimers() {
-  if (typingTimer !== null) window.clearTimeout(typingTimer)
-  if (switchingTimer !== null) window.clearTimeout(switchingTimer)
-  typingTimer = null
-  switchingTimer = null
-}
-
-function clearResultGateTimers() {
-  if (resultTransitionTimer !== null) window.clearTimeout(resultTransitionTimer)
-  if (streamFallbackTimer !== null) window.clearTimeout(streamFallbackTimer)
-  resultTransitionTimer = null
-  streamFallbackTimer = null
-}
-
-function resetResultGate() {
-  clearResultGateTimers()
-  pendingResultSystemId = ''
-  sseEndReceived = false
-  streamDisconnected = false
-  streamFallbackReady = false
-  loadingPendingResult = false
-}
-
-function resetAiStreamState() {
-  clearAiTimers()
-  liveAiItems.value = {}
-  liveAiOrder.value = []
-  activeAiItemId.value = ''
-  userWantsStreamAutoScroll = true
-  seenEventIds.clear()
-  seenAiChunks.clear()
-}
-
-function readLiveItemMetadata(payload: AiStreamEvent | AuditProgressEvent, state: LiveAiItem) {
-  if (payload.item_name) state.itemName = payload.item_name
-  if (payload.current !== undefined) state.current = payload.current
-  if (payload.total !== undefined) state.total = payload.total
-}
-
-function ensureAiItem(payload: AiStreamEvent | AuditProgressEvent): LiveAiItem {
-  const itemId = payload.item_id || '未知稽核项'
-  let state = liveAiItems.value[itemId]
-  if (!state) {
-    state = {
-      itemId,
-      itemName: payload.item_name || itemId,
-      current: payload.current,
-      total: payload.total,
-      kind: 'pending',
-      hasAiEvent: false,
-      visible: !activeAiItemId.value,
-      status: 'pending',
-      targetText: '',
-      displayText: '',
-      cached: false,
-    }
-    liveAiItems.value[itemId] = state
-    liveAiOrder.value.push(itemId)
-    if (!activeAiItemId.value) activeAiItemId.value = itemId
-    autoFollowStream()
-  }
-  readLiveItemMetadata(payload, state)
-  return state
-}
-
-function handleStreamScroll() {
-  const element = streamEl.value
-  if (!element) return
-  const distanceFromBottom = element.scrollHeight - element.scrollTop - element.clientHeight
-  userWantsStreamAutoScroll = distanceFromBottom <= 80
-}
-
-function autoFollowStream() {
-  if (!userWantsStreamAutoScroll) return
-  void nextTick(() => {
-    const element = streamEl.value
-    if (element) element.scrollTop = element.scrollHeight
-  })
-}
-
-function nextGrapheme(text: string): string {
-  if (!text) return ''
-  if (segmenter) {
-    const iterator = segmenter.segment(text)[Symbol.iterator]()
-    const next = iterator.next()
-    if (!next.done) return next.value.segment
-  }
-  return Array.from(text)[0] || ''
-}
-
-function maybeAdvanceAiItem() {
-  const state = currentAiItem.value
-  if (!state || (!terminalAiStatuses.has(state.status) && !streamFallbackReady)) return
-  if (state.displayText !== state.targetText) return
-  const index = liveAiOrder.value.indexOf(state.itemId)
-  const nextId = liveAiOrder.value[index + 1]
-  if (!nextId) {
-    maybeFinishPendingResult()
-    return
-  }
-  const minimumVisible = state.status === 'failed' ? 500 : state.status === 'skipped' ? 320 : 120
-  const elapsed = Date.now() - (state.finalizedAt || 0)
-  if (elapsed < minimumVisible) {
-    if (switchingTimer !== null) window.clearTimeout(switchingTimer)
-    switchingTimer = window.setTimeout(() => {
-      switchingTimer = null
-      maybeAdvanceAiItem()
-    }, minimumVisible - elapsed)
-    return
-  }
-  activeAiItemId.value = nextId
-  const nextState = liveAiItems.value[nextId]
-  if (nextState) nextState.visible = true
-  autoFollowStream()
-  void nextTick().then(scheduleAiTyping)
-}
-
-function scheduleAiTyping() {
-  if (typingTimer !== null) return
-  const state = currentAiItem.value
-  if (!state) return
-  if (!state.targetText.startsWith(state.displayText)) state.displayText = ''
-  if (reducedMotion.value) {
-    state.displayText = state.targetText
-    autoFollowStream()
-    maybeAdvanceAiItem()
-    return
-  }
-  const next = nextGrapheme(state.targetText.slice(state.displayText.length))
-  if (!next) {
-    maybeAdvanceAiItem()
-    return
-  }
-  // Cached narrations arrive as one large chunk. Replay them at the same
-  // readable pace so repeated audits still visibly stream instead of flashing.
-  const delay = 22
-  typingTimer = window.setTimeout(() => {
-    typingTimer = null
-    const active = currentAiItem.value
-    if (active?.itemId === state.itemId) {
-      active.displayText += next
-      autoFollowStream()
-    }
-    scheduleAiTyping()
-  }, delay)
-}
-
-function aiDisplayQueueDrained(): boolean {
-  if (!liveAiOrder.value.length) return true
-  const lastId = liveAiOrder.value[liveAiOrder.value.length - 1]
-  if (activeAiItemId.value !== lastId) return false
-  return liveAiOrder.value.every(itemId => {
-    const state = liveAiItems.value[itemId]
-    return Boolean(
-      state
-      && state.displayText === state.targetText
-      && (terminalAiStatuses.has(state.status) || streamFallbackReady),
-    )
-  })
-}
-
-async function enterPendingResults(systemId: string) {
-  if (loadingPendingResult || !systemId) return
-  loadingPendingResult = true
-  events?.close()
-  localStorage.removeItem(jobStorageKey)
+function receiveEvent(event: MessageEvent) {
   try {
-    await loadSummary(systemId)
-    pendingResultSystemId = ''
-  } catch (caught) {
-    error.value = caught instanceof Error ? caught.message : String(caught)
-    loadingPendingResult = false
-    resultTransitionTimer = window.setTimeout(() => {
-      resultTransitionTimer = null
-      maybeFinishPendingResult()
-    }, 1500)
-    return
-  }
-  loadingPendingResult = false
+    const item: AuditProgressEvent = JSON.parse(event.data)
+    if (!item.item_id || !['audit_started','audit_complete'].includes(item.type)) return
+    if (live.value[item.item_id]?.type !== 'audit_complete') live.value[item.item_id] = item
+  } catch { /* Ignore heartbeats. */ }
 }
 
-function maybeFinishPendingResult() {
-  if (
-    !pendingResultSystemId
-    || loadingPendingResult
-    || (!sseEndReceived && !streamFallbackReady)
-    || !aiDisplayQueueDrained()
-  ) return
-  if (resultTransitionTimer !== null) return
-  resultTransitionTimer = window.setTimeout(() => {
-    resultTransitionTimer = null
-    if (
-      pendingResultSystemId
-      && (sseEndReceived || streamFallbackReady)
-      && aiDisplayQueueDrained()
-    ) void enterPendingResults(pendingResultSystemId)
-  }, 160)
-}
-
-function scheduleStreamFallback() {
-  if (!pendingResultSystemId || sseEndReceived || streamFallbackReady || streamFallbackTimer !== null) return
-  streamFallbackTimer = window.setTimeout(() => {
-    streamFallbackTimer = null
-    if (!sseEndReceived && streamDisconnected) {
-      streamFallbackReady = true
-      scheduleAiTyping()
-      maybeAdvanceAiItem()
-      maybeFinishPendingResult()
-    }
-  }, 1500)
-}
-
-function noteStreamActivity() {
-  if (streamFallbackTimer !== null) window.clearTimeout(streamFallbackTimer)
-  streamFallbackTimer = null
-  if (streamDisconnected || streamFallbackReady) {
-    streamDisconnected = false
-    streamFallbackReady = false
-    if (resultTransitionTimer !== null) window.clearTimeout(resultTransitionTimer)
-    resultTransitionTimer = null
-  }
-}
-
-function markSseEnded() {
-  sseEndReceived = true
-  streamDisconnected = false
-  streamFallbackReady = false
-  if (streamFallbackTimer !== null) window.clearTimeout(streamFallbackTimer)
-  streamFallbackTimer = null
-  events?.close()
-  maybeFinishPendingResult()
-}
-
-function markCompletedJob(systemId: string) {
-  pendingResultSystemId = systemId
-  if (streamDisconnected) scheduleStreamFallback()
-  maybeFinishPendingResult()
-}
-
-function handleAiEvent(payload: AiStreamEvent): boolean {
-  if (payload.chunk_seq !== undefined) {
-    const chunks = seenAiChunks.get(payload.item_id) || new Set<string>()
-    const sequence = String(payload.chunk_seq)
-    if (chunks.has(sequence)) return false
-    chunks.add(sequence)
-    seenAiChunks.set(payload.item_id, chunks)
-  }
-  const state = ensureAiItem(payload)
-  if (state.kind === 'program') {
-    state.targetText = ''
-    state.displayText = ''
-  }
-  state.kind = 'ai'
-  state.hasAiEvent = true
-  if (switchingTimer !== null) {
-    window.clearTimeout(switchingTimer)
-    switchingTimer = null
-  }
-  if (payload.type === 'ai_started') {
-    state.status = 'streaming'
-  } else if (payload.type === 'ai_delta') {
-    state.status = 'streaming'
-    if (typeof payload.delta === 'string') state.targetText += payload.delta
-  } else if (payload.type === 'ai_completed') {
-    state.status = 'completed'
-    state.narration = payload.narration
-    state.cached = Boolean(payload.narration?.cached)
-    if (typeof payload.narration?.text === 'string') state.targetText = payload.narration.text
-    state.finalizedAt = Date.now()
-  } else if (payload.narration?.status === 'skipped') {
-    state.status = 'skipped'
-    state.narration = payload.narration
-    state.errorType = undefined
-    state.errorMessage = payload.narration.text || payload.message || 'AI未配置，已按现有逻辑完成'
-    state.finalizedAt = Date.now()
-  } else {
-    state.status = 'failed'
-    state.narration = payload.narration
-    state.errorType = payload.error_type || payload.narration?.error_type
-    state.errorMessage = payload.message || payload.narration?.error_message || payload.narration?.message || '未知原因'
-    // Failed partial output is not shown, so it must not delay the following item.
-    if (activeAiItemId.value === state.itemId && typingTimer !== null) {
-      window.clearTimeout(typingTimer)
-      typingTimer = null
-    }
-    state.displayText = state.targetText
-    state.finalizedAt = Date.now()
-  }
-  scheduleAiTyping()
-  autoFollowStream()
-  return true
-}
-
-function programReason(payload: AuditProgressEvent): string {
-  if (payload.message?.trim()) return payload.message.trim()
-  return {
-    missing_document: '缺少目标文档，已按现有程序逻辑完成。',
-    missing_target_section: '缺少目标章节，已按现有程序逻辑完成。',
-    multiple_documents: '存在多文档冲突，已按现有程序逻辑完成。',
-    extraction_error: '字段提取异常，已按现有程序逻辑完成。',
-    execution_error: '程序执行异常，已按现有程序逻辑完成。',
-    blocked_by_parse_error: '材料解析异常，已按现有程序逻辑完成。',
-  }[payload.reason_code || ''] || '该项未调用 AI，已按现有程序逻辑完成。'
-}
-
-function handleAuditEvent(payload: AuditProgressEvent) {
-  if (payload.type !== 'audit_complete') return
-  const state = ensureAiItem(payload)
-  const narration = payload.ai_narration
-  if (narration?.status === 'completed') {
-    state.kind = 'ai'
-    state.hasAiEvent = true
-    state.status = 'completed'
-    state.narration = narration
-    state.cached = Boolean(narration.cached)
-    state.targetText = narration.text || '模型未返回可显示的说明。'
-    state.displayText = ''
-    state.finalizedAt = Date.now()
-  } else if (narration?.status === 'skipped') {
-    state.kind = 'ai'
-    state.hasAiEvent = true
-    state.status = 'skipped'
-    state.narration = narration
-    state.errorMessage = narration.text || narration.error_message || 'LLM 未启用或未配置'
-    state.targetText = ''
-    state.displayText = ''
-    state.finalizedAt = Date.now()
-  } else if (narration?.status === 'failed') {
-    state.kind = 'ai'
-    state.hasAiEvent = true
-    state.status = 'failed'
-    state.narration = narration
-    state.errorType = narration.error_code || narration.error_type
-    state.errorMessage = narration.error_message || narration.message || narration.text || '未知原因'
-    state.targetText = ''
-    state.displayText = ''
-    state.finalizedAt = Date.now()
-  } else if (!state.hasAiEvent) {
-    // Compatibility fallback for historical jobs created before LLM-gated
-    // completion records were introduced.
-    state.kind = 'program'
-    state.status = 'program'
-    state.reasonCode = payload.reason_code
-    state.targetText = programReason(payload)
-    state.displayText = ''
-    state.finalizedAt = Date.now()
-  }
-  scheduleAiTyping()
-  autoFollowStream()
-}
-
-function streamItemBody(state: LiveAiItem): string {
-  if (state.kind === 'program') return `程序结果：${state.displayText}`
-  if (state.status === 'skipped') return state.errorMessage || 'AI未配置，已按现有逻辑完成'
-  if (state.status === 'failed') return `AI说明生成失败：${state.errorMessage || '未知原因'}`
-  if (state.displayText) return state.displayText
-  if (state.status === 'completed') return '模型未返回可显示的说明。'
-  return ''
-}
-
-function showStreamCursor(state: LiveAiItem): boolean {
-  return state.itemId === activeAiItemId.value
-    && state.kind === 'ai'
-    && !reducedMotion.value
-    && (state.status === 'streaming' || state.displayText !== state.targetText)
-}
-
-function receiveEvent(event: MessageEvent, fallbackType = '') {
+async function showJobResult(record: Job) {
+  if (openingResult.value) return
+  openingResult.value = true
+  resultError.value = ''
   try {
-    const parsed = JSON.parse(String(event.data))
-    if (!parsed || typeof parsed !== 'object') return
-    const payload = parsed as Record<string, unknown>
-    noteStreamActivity()
-    if (!payload.type && fallbackType) payload.type = fallbackType
-    const eventIdValue = event.lastEventId || payload.event_id || payload.id || ''
-    const eventId = String(eventIdValue)
-    if (eventId && seenEventIds.has(eventId)) return
-    if (eventId) seenEventIds.add(eventId)
-    if (typeof payload.type === 'string' && aiEventTypes.has(payload.type)) {
-      const aiPayload = payload as unknown as AiStreamEvent
-      if (!handleAiEvent(aiPayload)) return
-      return
-    }
-    if (typeof payload.type === 'string' && auditEventTypes.has(payload.type)) {
-      handleAuditEvent(payload as unknown as AuditProgressEvent)
-    }
-  } catch { /* heartbeat or incomplete line */ }
+    await loadSummary(record.system_id, record.id)
+    localStorage.removeItem(jobStorageKey)
+  } catch (e) {
+    resultError.value = e instanceof Error ? e.message : String(e)
+  } finally { openingResult.value = false }
 }
 
 async function validateSource() {
@@ -843,6 +467,7 @@ async function onFolderPicked(event: Event) {
   // webkitRelativePath 形如 "某系统/材料/文件.pdf"，第一段就是用户选中的文件夹名
   const rootName = (files[0].webkitRelativePath || files[0].name).split('/')[0]
 
+  preview.value = null
   uploading.value = true
   uploadDone.value = 0
   uploadTotal.value = files.length
@@ -891,45 +516,41 @@ async function startJob() {
 
 function connectEvents(jobId: string) {
   events?.close()
-  if (connectedEventJobId !== jobId) {
-    resetAiStreamState()
-    resetResultGate()
-    connectedEventJobId = jobId
-  }
+  live.value = {}
+  resultError.value = ''
+  streamOffline.value = false
   events = new EventSource(`${API_BASE}/api/jobs/${jobId}/events`)
   events.onmessage = event => receiveEvent(event)
-  for (const eventType of aiEventTypes) {
-    events.addEventListener(eventType, event => receiveEvent(event as MessageEvent, eventType))
-  }
-  for (const eventType of auditEventTypes) {
-    events.addEventListener(eventType, event => receiveEvent(event as MessageEvent, eventType))
-  }
-  events.addEventListener('end', markSseEnded)
+  events.onopen = () => { streamOffline.value = false }
+  events.onerror = () => { streamOffline.value = true }
+  events.addEventListener('end', () => events?.close())
   events.addEventListener('auth_expired', () => { events?.close(); emit('unauthorized') })
-  events.onerror = () => {
-    streamDisconnected = true
-    if (pendingResultSystemId) scheduleStreamFallback()
-    if (job.value && ['failed', 'cancelled'].includes(job.value.status)) events?.close()
-  }
 }
 
 function startPolling(jobId: string) {
   if (pollTimer) window.clearInterval(pollTimer)
+  let polling = false
   const poll = async () => {
+    if (polling || pollTimer === null) return
+    polling = true
     try {
-      job.value = await api<Job>(`/api/jobs/${jobId}`)
+      const latest = await api<Job>(`/api/jobs/${jobId}`)
+      if (pollTimer === null || job.value?.id !== jobId) return
+      job.value = latest
       if (terminalStatuses.has(job.value.status)) {
         if (pollTimer) window.clearInterval(pollTimer)
         pollTimer = null
-        if (completedJobStatuses.has(job.value.status)) markCompletedJob(job.value.system_id)
+        events?.close()
+        if (completedJobStatuses.has(job.value.status)) await showJobResult(job.value)
         else {
           events?.close()
           localStorage.removeItem(jobStorageKey)
         }
       }
-    } catch { /* transient polling failure */ }
+    } catch { /* transient polling failure */ } finally { polling = false }
   }
-  void poll(); pollTimer = window.setInterval(poll, 850)
+  pollTimer = window.setInterval(poll, 850)
+  void poll()
 }
 
 async function resumeJob(jobId: string) {
@@ -937,8 +558,8 @@ async function resumeJob(jobId: string) {
     const existing = await api<Job>(`/api/jobs/${jobId}`)
     job.value = existing
     if (terminalStatuses.has(existing.status)) {
-      localStorage.removeItem(jobStorageKey)
-      if (existing.status.startsWith('completed')) await loadSummary(existing.system_id)
+      if (completedJobStatuses.has(existing.status)) { view.value='running'; await showJobResult(existing) }
+      else localStorage.removeItem(jobStorageKey)
       return
     }
     view.value = 'running'; connectEvents(jobId); startPolling(jobId)
@@ -948,51 +569,40 @@ async function resumeJob(jobId: string) {
 async function cancelJob() {
   if (!job.value) return
   job.value = await api<Job>(`/api/jobs/${job.value.id}/cancel`, { method: 'POST' })
-  events?.close(); if (pollTimer) window.clearInterval(pollTimer); pollTimer = null
+  // Keep polling until cancellation or completion is confirmed.
 }
 
 async function loadSummary(systemId: string, historicalJobId = '') {
   const data = await api<AuditSummary>(historicalJobId ? `/api/jobs/${historicalJobId}/summary` : `/api/systems/${systemId}/summary`)
+  fromHistory.value = view.value === 'history'
   resultJobId.value = historicalJobId
   selectedItem.value = null; selectedDetail.value = null
   search.value = ''; statusFilter.value = ''; groupFilter.value = ''
+  reasonFilter.value = ''
+  reviews.value = {}
+  reportReview.value=undefined
+  reportBusy.value=false
+  reportError.value=''
   summary.value = data
   view.value = 'results'
-  await nextTick(); renderChart()
-  animate('.metric-card', { opacity: [0, 1], y: [18, 0] }, { duration: .5, delay: stagger(.06) })
-}
-
-function renderChart() {
-  if (!chartEl.value || !summary.value) return
-  chart?.dispose(); chart = echarts.init(chartEl.value)
-  const data = [
-    { value: count('passed'), name: '通过', itemStyle: { color: '#18a873' } },
-    { value: count('failed'), name: '不通过', itemStyle: { color: '#e84f63' } },
-    { value: notApplicableCount.value, name: '不适用', itemStyle: { color: '#e1a12d' } },
-    { value: count('skipped'), name: '未执行', itemStyle: { color: '#94a3b8' } },
-    { value: count('needs_review'), name: '需人工校核', itemStyle: { color: '#c78213' } },
-  ]
-  chart.setOption({
-    backgroundColor: 'transparent', tooltip: { trigger: 'item', backgroundColor: '#ffffff', borderColor: '#dce5f0', textStyle: { color: '#223047' }, extraCssText: 'box-shadow:0 12px 30px rgba(30,64,110,.14);border-radius:10px;' },
-    series: [{ type: 'pie', radius: ['66%', '84%'], center: ['50%', '48%'], startAngle: 110, label: { show: false },
-      emphasis: { scaleSize: 8 }, itemStyle: { borderColor: '#ffffff', borderWidth: 5, borderRadius: 8 }, data }],
-    graphic: [{ type: 'text', left: 'center', top: '39%', style: { text: `${passRate.value}%`, fill: '#1b2a41', fontSize: 34, fontWeight: 700 } },
-      { type: 'text', left: 'center', top: '57%', style: { text: '总体通过率', fill: '#718096', fontSize: 12 } }],
-  })
+  await nextTick()
+  window.scrollTo(0,0)
 }
 
 async function openDetail(item: AuditItem) {
   selectedItem.value = item; selectedDetail.value = null; detailLoading.value = true
-  try { selectedDetail.value = await api<AuditDetail>(resultJobId.value ? `/api/jobs/${resultJobId.value}/audits/${item.item_id}` : `/api/systems/${summary.value!.system.id}/audits/${item.item_id}`) }
-  catch (caught) { selectedDetail.value = { error: caught instanceof Error ? caught.message : String(caught) } }
-  finally { detailLoading.value = false }
+  try { const value = await api<AuditDetail>(resultJobId.value ? `/api/jobs/${resultJobId.value}/audits/${item.item_id}` : `/api/systems/${summary.value!.system.id}/audits/${item.item_id}`)
+    if (selectedItem.value === item) selectedDetail.value = value
+  }
+  catch (caught) { if (selectedItem.value === item) selectedDetail.value = { error: caught instanceof Error ? caught.message : String(caught) } }
+  finally { if (selectedItem.value === item) detailLoading.value = false }
 }
 
 function resetHome() {
+  window.scrollTo(0,0)
   view.value = 'home'; preview.value = null; summary.value = null; job.value = null; error.value = ''
-  connectedEventJobId = ''
-  resetAiStreamState()
-  resetResultGate()
+  live.value = {}
+  resultError.value = ''
   window.history.replaceState(null, '', window.location.pathname)
   void loadRecent()
 }
@@ -1013,18 +623,6 @@ function inputMaterialLabel(item: AuditItem) {
   const materials = inputMaterials(item)
   return materials.length ? materials.join('、') : '未取得输入材料'
 }
-function detailNarration(): AiNarration | null {
-  return selectedDetail.value?.ai_narration
-    || selectedDetail.value?.narration
-    || selectedItem.value?.ai_narration
-    || null
-}
-function narrationFailure(narration: AiNarration | null) {
-  return narration?.error_message || narration?.message || narration?.text || narration?.error_code || narration?.error_type || 'AI 说明生成失败，已按现有逻辑完成稽核'
-}
-function narrationFailureTitle(narration: AiNarration | null) {
-  return narration?.status === 'skipped' ? 'AI 说明未启用' : 'AI 说明生成失败'
-}
 function detailFields() {
   const fields = selectedDetail.value?.fields
   return fields && typeof fields === 'object' && !Array.isArray(fields) ? Object.entries(fields as Record<string, unknown>) : []
@@ -1036,61 +634,51 @@ function formatFieldValue(value: unknown) {
   return String(value)
 }
 function formatSize(bytes: number) { if (bytes < 1024) return `${bytes} B`; if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`; return `${(bytes / 1048576).toFixed(1)} MB` }
-function updateMotionPreference(event: MediaQueryListEvent | MediaQueryList) {
-  reducedMotion.value = event.matches
-  if (!event.matches) return
-  if (typingTimer !== null) window.clearTimeout(typingTimer)
-  typingTimer = null
-  const state = currentAiItem.value
-  if (state) state.displayText = state.targetText
-  maybeAdvanceAiItem()
-}
-
 onMounted(async () => {
   if (['#grading-reference','#system-units'].includes(window.location.hash)) view.value = 'grading-reference'
   if (window.location.hash === '#evaluation-tables') view.value = 'grading-assignment'
   if (window.location.hash === '#audit-config' && props.user.role === 'admin') view.value = 'audit-config'
-  motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
-  updateMotionPreference(motionPreference)
-  motionPreference.addEventListener('change', updateMotionPreference)
   await Promise.all([loadRecent(), loadHealth()])
   if (view.value === 'history') await loadHistory()
   if (document.querySelector('.brand-lockup')) animate('.brand-lockup', { opacity: [0, 1], x: [-18, 0] }, { duration: .7 })
   const current = localStorage.getItem(jobStorageKey); if (current && view.value === 'home') await resumeJob(current)
-  window.addEventListener('resize', renderChart)
 })
 onBeforeUnmount(() => {
   lifecycle.abort()
   events?.close()
   if (pollTimer) window.clearInterval(pollTimer)
-  clearAiTimers()
-  clearResultGateTimers()
-  motionPreference?.removeEventListener('change', updateMotionPreference)
-  chart?.dispose()
-  window.removeEventListener('resize', renderChart)
 })
 </script>
 
 <template>
-  <AgentDemo v-if="view === 'agent'" :username="user.username" :is-admin="user.role === 'admin'" @exit="switchFeature('home')" />
-  <div v-else class="app-shell">
-    <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div><div class="cyber-grid"></div>
-    <div class="particles" aria-hidden="true"><i v-for="n in 18" :key="n" :style="{ '--i': n }"></i></div>
+  <div class="app-shell" @keydown.esc="selectedItem=null">
     <header class="app-header">
-      <button class="brand-lockup" @click="['generation','filing','compliance','three-sync'].includes(view) ? switchFeature('home') : resetHome()" aria-label="返回首页">
-        <span class="brand-mark"><b></b><i></i></span>
+      <button class="brand-lockup" :disabled="view==='running'" @click="['generation','filing','compliance','three-sync'].includes(view) ? switchFeature('home') : resetHome()" aria-label="返回首页">
+        <svg class="audit-logo" width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+          <rect width="36" height="36" rx="10" fill="#2164df"/>
+          <path d="M18 6L28 10V17Q28 25 18 30Q8 25 8 17V10Z" stroke="white" stroke-width="2" fill="none"/>
+          <path d="M13 17L17 21L23 14" stroke="white" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
         <span><strong>浙江移动-定级备案工作台</strong></span>
       </button>
-      <nav v-if="view !== 'running'" class="feature-nav" aria-label="功能导航"><button :class="{ active: !['generation','filing','compliance','three-sync'].includes(view) }" @click="switchFeature('home')">材料稽核</button><button :class="{ active: ['generation','filing','compliance','three-sync'].includes(view) }" @click="switchFeature(lastGenerationView)">材料生成</button></nav>
-      <button v-if="user.role === 'admin' && !['running','settings','generation','filing','compliance','three-sync'].includes(view)" class="header-link-btn" @click="enterSettings">模型配置</button>
-      <button v-if="view !== 'running'" class="header-link-btn" @click="switchFeature('agent')">运维助手</button>
-      <button v-if="view !== 'running'" class="header-link-btn" @click="switchFeature('grading-reference')">定级依据</button>
-      <button v-if="view !== 'running'" class="header-link-btn" @click="enterHistory">历史记录</button>
-      <button v-if="user.role === 'admin' && view !== 'running'" class="header-link-btn" @click="switchFeature('audit-config')">稽核项配置</button>
-      <span class="account-name">{{ user.username }}</span><button class="header-link-btn" @click="emit('logout')">退出登录</button>
-      <div v-if="!['generation','filing','compliance','three-sync'].includes(view)" class="header-status"><span class="live-dot"></span><b>{{ auditItemCount || '—' }}</b><small>稽核项在线</small></div>
+      <span class="account-name"><i>{{user.username.slice(0,1).toUpperCase()}}</i>{{ user.username }}</span><button class="header-link-btn" @click="emit('logout')">退出登录</button>
+      <div v-if="!['generation','filing','compliance','three-sync'].includes(view)" class="header-status"><span class="rule-dot"></span><b>{{ auditItemCount || '—' }}</b><small>项稽核规则</small></div>
     </header>
 
+    <nav v-if="view !== 'running'" id="main-menu" class="audit-side" aria-label="功能导航">
+      <strong>稽核工作台</strong>
+      <button :class="{selected:view==='home'||(view==='results' && !fromHistory)}" @click="switchFeature('home')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v17H5z M9 2h6v5H9z M8 14l3 3 5-6"/></svg>单系统稽核</button>
+      <button :class="{selected:view==='history'||(view==='results' && fromHistory)}" @click="enterHistory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-7L3 8 M3 3v5h5 M12 7v5l3 2"/></svg>历史记录</button>
+      <button :class="{selected:['generation','filing','compliance','three-sync'].includes(view)}" @click="switchFeature(lastGenerationView)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8z M14 3v6h5 M8 13h8 M8 17h5"/></svg>材料生成</button>
+      <strong>定级依据</strong>
+      <button :class="{selected:view==='grading-reference'}" @click="switchFeature('grading-reference')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9z M12 8v5 M5 16v-3h14v3 M2 16h6v5H2z M16 16h6v5h-6z"/></svg>系统划分</button>
+      <button :class="{selected:view==='grading-assignment'}" @click="switchFeature('grading-assignment')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z M4 10h16 M10 4v16 M4 15h16"/></svg>赋值参考</button>
+      <template v-if="user.role==='admin'">
+        <strong>系统工具</strong>
+        <button :class="{selected:view==='audit-config'}" @click="switchFeature('audit-config')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h3l2-3 M11 5h10 M3 13h3l2-3 M11 12h10 M3 20h3l2-3 M11 19h10"/></svg>稽核项配置</button>
+        <button v-if="!['generation','filing','compliance','three-sync'].includes(view)" :class="{selected:view==='settings'}" @click="enterSettings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6 M13 7h8 M3 17h10 M17 17h4 M9 5h4v4H9z M13 15h4v4h-4z"/></svg>模型配置</button>
+      </template>
+    </nav>
     <main>
       <nav v-if="['generation','filing','compliance','three-sync'].includes(view)" class="generation-subnav" aria-label="材料生成类型">
         <button :class="{ active: view === 'generation' }" :aria-current="view === 'generation' ? 'page' : undefined" @click="switchFeature('generation')">定级报告</button>
@@ -1106,69 +694,89 @@ onBeforeUnmount(() => {
       <ThreeSyncReport v-else-if="view === 'three-sync'" ref="threeSyncEditor" :csrf-token="csrfToken" @unauthorized="emit('unauthorized')" />
       <section v-else-if="view === 'home'" class="home-view">
         <div class="launch-console glass-panel">
-          <div class="panel-top"><div><h2>启动全量稽核</h2></div><span class="system-ready">系统就绪</span></div>
-          <label class="path-field" :class="{ focused: sourcePath }"><span>业务系统文件夹</span><div><i>/</i><input v-model="sourcePath" @keyup.enter="validateSource" placeholder="选择文件夹，或粘贴完整路径" autocomplete="off"><input ref="folderInput" type="file" webkitdirectory multiple class="folder-input" @change="onFolderPicked"><button class="folder-button" @click.prevent="pickLocalFolder" :disabled="uploading || validating">{{ uploading ? `上传中 ${uploadDone}/${uploadTotal}` : '选择文件夹' }}</button><button @click.prevent="validateSource" :disabled="validating || uploading">{{ validating ? '识别中' : '识别材料' }}</button></div></label>
-          <p v-if="uploading" class="upload-progress">正在上传本机文件夹：{{ uploadDone }} / {{ uploadTotal }} 个文件…</p>
-          <p v-if="error" class="error-banner">{{ error }}</p>
-          <div v-if="!preview && recentSystems.length" class="recent-block"><div class="section-label">最近处理 · 点击查看结果</div><button v-for="system in recentSystems.slice(0, 4)" :key="system.id" class="recent-row" @click="openRecentResult(system)"><span><b>{{ system.display_name }}</b><small>{{ system.department }}</small></span><i>→</i></button></div>
+          <div class="start-title">
+            <h2>单系统稽核</h2>
+            <p>选择一个业务系统的材料文件夹，核对识别结果后开始稽核。</p>
+          </div>
+          <div class="folder-zone">
+            <svg viewBox="0 0 48 48" width="52" height="52" fill="none" stroke="#2267cb" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 37V10Q5 7 8 7H19L24 12H39Q42 12 42 15V37Z" fill="#c8dfff"/>
+              <rect x="5" y="16" width="38" height="25" rx="4" fill="#fff"/>
+              <path d="M24 35V22M18 28L24 22L30 28"/>
+            </svg>
+            <div><strong>{{uploading?'正在上传材料':validating?'正在识别材料':'本机文件夹'}}</strong>
+              <p>{{uploading?uploadDone+' / '+uploadTotal+' 个文件':'包含子文件夹，上传后自动识别材料类型'}}</p>
+              <progress v-if="uploading" :value="uploadDone" :max="uploadTotal" aria-label="上传进度"></progress>
+            </div>
+            <input ref="folderInput" type="file" webkitdirectory multiple hidden @change="onFolderPicked">
+            <button class="choose-directory" @click="pickLocalFolder" :disabled="uploading || validating || starting">选择文件夹</button>
+          </div>
+          <form class="existing-path" @submit.prevent="validateSource">
+            <label for="audit-path">已有材料路径</label>
+            <input id="audit-path" v-model="sourcePath" :disabled="uploading || validating || starting" @input="preview=null" placeholder="选择文件夹，或粘贴完整路径" autocomplete="off">
+            <button :disabled="validating || uploading || starting || !sourcePath.trim()">{{ validating ? '识别中' : '识别材料' }}</button>
+          </form>
+          <p v-if="error" role="alert" class="error-banner">{{ error }}</p>
+          <div v-if="!preview && !uploading && recentSystems.length" class="recent-files">
+            <div><h3>最近稽核</h3><button @click="enterHistory">全部历史记录 →</button></div>
+            <button v-for="system in recentSystems.slice(0, 5)" :key="system.id" class="file-link" :title="system.display_name" @click="openRecentResult(system)">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 3h9l5 5v13H5z M14 3v6h5 M8 13h8 M8 17h6"/></svg>
+              <b>{{systemName(system.display_name)}}</b>
+              <time>{{displayTime(system.updated_at)}}</time><span>查看结果 ›</span>
+            </button>
+          </div>
           <div v-if="preview" class="preview-block">
-            <div class="preview-head preview-enter"><div class="system-orb"><span></span></div><div><small>{{ preview.department }}</small><h3>{{ preview.system_name }}</h3><p>已识别 {{ preview.present_category_count ?? groupedPreview.length }}/{{ preview.expected_category_count ?? groupedPreview.length }} 类 · 共 {{ preview.recognized_count }} 份文件</p></div><span v-if="preview.has_previous_result" class="overwrite-tag">将覆盖上次结果</span></div>
+            <div class="preview-head preview-enter"><div class="system-orb"><span></span></div><div><small>{{ department(preview.department) }}</small><h3>{{ systemName(preview.system_name) }}</h3><p>已识别 {{ preview.present_category_count ?? groupedPreview.length }}/{{ preview.expected_category_count ?? groupedPreview.length }} 类 · 共 {{ preview.recognized_count }} 份文件</p></div><span v-if="preview.has_previous_result" class="overwrite-tag">将覆盖上次结果</span></div>
             <div v-if="preview.missing_categories?.length" class="missing-materials-alert preview-enter"><span class="missing-alert-icon">!</span><div><b>缺少 {{ preview.missing_categories.length }} 类材料</b><p>{{ preview.missing_categories.join('、') }}</p></div></div>
             <div class="category-grid"><div v-for="category in groupedPreview" :key="category.category_code || category.category_name" class="category-chip preview-enter" :class="{ missing: category.missing }"><span>{{ category.category_name }}</span><span class="category-state"><small v-if="category.missing">缺失</small><b v-else>{{ category.count }}</b></span></div></div>
             <details class="document-details preview-enter"><summary>查看识别材料 <span>{{ preview.documents.length }}</span></summary><div class="document-list"><div v-for="doc in preview.documents" :key="doc.relative_path"><span><b>{{ doc.name }}</b><small>{{ doc.category_name }}</small></span><i>{{ formatSize(doc.size) }}</i></div></div></details>
-            <button class="primary-action preview-enter" @click="startJob" :disabled="starting"><span>{{ starting ? '正在创建任务…' : '开始解析并运行全部稽核' }}</span><i>→</i></button>
+            <button class="primary-action preview-enter" @click="startJob" :disabled="starting"><span>{{ starting ? '正在创建任务…' : '开始稽核' }}</span><i>→</i></button>
           </div>
         </div>
       </section>
 
       <section v-else-if="view === 'history'" class="audit-history-view glass-panel">
-        <div class="panel-top"><div><h1>历史稽核记录</h1><p>按任务查看已保存的结果、提取字段和模型说明</p></div><button class="secondary-action" :disabled="historyLoading" @click="loadHistory(historyOffset)">刷新</button></div>
-        <form class="history-search" @submit.prevent="searchHistory"><input v-model="historySearch" maxlength="200" placeholder="搜索系统名称或任务编号" aria-label="搜索历史记录"><button class="secondary-action" :disabled="historyLoading">搜索</button></form>
+        <div class="panel-top"><div><h1>历史稽核记录</h1><p>按任务查看已保存的结果、提取字段和问题证据</p></div><button class="secondary-action" :disabled="historyLoading" @click="loadHistory(historyOffset)">刷新</button></div>
+        <form class="history-search" @submit.prevent="searchHistory"><input v-model="historySearch" maxlength="200" type="search" placeholder="搜索系统名称或任务编号" aria-label="搜索历史记录"><button class="secondary-action" :disabled="historyLoading">搜索</button><button v-if="historyQuery" type="button" class="secondary-action" @click="historySearch='';searchHistory()">清除</button></form>
         <p v-if="historyError" class="error-banner" role="alert">{{ historyError }}</p>
         <p v-if="historyLoading" role="status">正在读取历史记录…</p>
-        <div v-else class="history-list"><article v-for="record in historyItems" :key="record.id" class="history-record"><div><h2>{{ record.display_name }}</h2><p>{{ record.created_at }} · {{ jobStatusLabels[record.status] || record.status }}</p><small>任务：{{ record.id }}</small><p v-if="!record.result_available">{{ record.result_message }}</p></div><button class="secondary-action" :disabled="!record.result_available || !!historyOpening" @click="openHistory(record)">{{ historyOpening === record.id ? '读取中…' : '查看结果' }}</button></article><p v-if="!historyItems.length && !historyError">暂无匹配的历史记录</p></div>
+        <div v-else class="history-list"><article v-for="record in historyItems" :key="record.id" class="history-record"><div><h2 :title="record.display_name">{{ systemName(record.display_name) }}</h2><p><time>{{displayTime(record.created_at)}}</time> <span class="task-state" :class="record.status">{{ jobStatusLabels[record.status] || record.status }}</span></p><small>任务编号 {{ record.id }}</small><p v-if="!record.result_available">{{ record.result_message }}</p></div><button class="secondary-action" :disabled="!record.result_available || !!historyOpening" @click="openHistory(record)">{{ historyOpening === record.id ? '读取中…' : '查看结果' }}</button></article><p v-if="!historyItems.length && !historyError">暂无匹配的历史记录</p></div>
         <div class="history-pagination"><span>共 {{ historyTotal }} 条 · 第 {{ Math.floor(historyOffset / historyLimit) + 1 }} 页</span><button class="secondary-action" :disabled="historyLoading || !!historyOpening || historyOffset === 0" @click="loadHistory(historyOffset - historyLimit)">上一页</button><button class="secondary-action" :disabled="historyLoading || !!historyOpening || historyOffset + historyLimit >= historyTotal" @click="loadHistory(historyOffset + historyLimit)">下一页</button></div>
       </section>
 
       <section v-else-if="view === 'running'" class="running-view">
-        <div class="running-heading"><div><div class="kicker"><span></span>任务处理中</div><h1>{{ runningSystemName }}</h1><p>{{ job?.message }}</p></div><button v-if="job && !terminalStatuses.has(job.status)" class="ghost-danger" @click="cancelJob">取消任务</button></div>
-        <div class="progress-layout">
-          <aside class="progress-card glass-panel" data-testid="narration-progress">
-            <div class="progress-orbit" :style="{ '--progress': `${progressPercent * 3.6}deg` }">
-              <div><strong data-testid="narration-progress-percent">{{ progressPercent }}</strong><span>%</span><small>稽核结果展示</small></div>
-            </div>
-            <div class="progress-count" data-testid="narration-progress-count">已完整展示 {{ narrationCompleted }} / {{ narrationTotal || auditItemCount }}</div>
-            <div class="stage-list">
-              <div :class="{ active: !materialStageDone, done: materialStageDone }"><i>1</i><span><b>材料解析</b><small>识别并转换全部系统材料</small></span></div>
-              <div :class="{ active: auditStageActive, done: auditStageDone }"><i>2</i><span><b>顺序稽核</b><small>后台按编号顺序处理，完成后逐条展示</small></span></div>
-              <div :class="{ active: reportStageActive, done: reportStageDone }"><i>3</i><span><b>生成报告</b><small>生成可离线查看的报告</small></span></div>
-            </div>
-          </aside>
-          <section class="audit-stream-panel glass-panel">
-            <div ref="streamEl" class="audit-stream-scroll" data-testid="audit-stream" @scroll="handleStreamScroll">
-              <p v-if="!liveAiOrder.length" class="audit-stream-empty">正在准备稽核项…</p>
-              <div v-else class="audit-stream-list">
-                <article
-                  v-for="itemId in liveAiOrder"
-                  v-show="liveAiItems[itemId]?.visible"
-                  :key="itemId"
-                  class="audit-stream-item"
-                  :class="[liveAiItems[itemId]?.status, { current: itemId === activeAiItemId }]"
-                  :data-item-id="itemId"
-                  :data-kind="liveAiItems[itemId]?.kind"
-                >
-                  <header><h2>{{ liveAiItems[itemId]?.itemName }}</h2><small>{{ itemId }}</small></header>
-                  <p
-                    v-if="streamItemBody(liveAiItems[itemId]) || showStreamCursor(liveAiItems[itemId])"
-                    class="audit-stream-copy"
-                    :class="{ 'program-only': liveAiItems[itemId]?.kind === 'program', 'ai-stream-failed': liveAiItems[itemId]?.status === 'failed', 'ai-stream-skipped': liveAiItems[itemId]?.status === 'skipped' }"
-                    aria-live="polite"
-                  >{{ streamItemBody(liveAiItems[itemId]) }}<i v-if="showStreamCursor(liveAiItems[itemId])" class="audit-stream-cursor" aria-hidden="true"></i></p>
-                </article>
-              </div>
-            </div>
-          </section>
+        <div class="running-heading">
+          <div><div class="kicker"><span></span>{{ job ? jobStatusLabels[job.status] || job.status : '准备中' }}</div><h1>{{ systemName(runningSystemName) }}</h1></div>
+          <button v-if="job && !terminalStatuses.has(job.status)" class="ghost-danger" @click="cancelJob">取消任务</button>
         </div>
+        <div v-if="resultError && job" class="terminal-state glass-panel" role="alert">
+          <h3>稽核已完成，结果读取失败</h3><p>{{resultError}}</p>
+          <button class="secondary-action" @click="showJobResult(job)">重新读取</button>
+          <button class="secondary-action" @click="enterHistory">历史记录</button>
+        </div>
+        <section v-else class="run-board glass-panel">
+          <div class="run-steps">
+            <span v-for="(name,index) in ['材料解析','逐项稽核','生成报告']" :key="name" :class="{reached:index<=stageIndex}">
+              <i>{{index<stageIndex?'✓':index+1}}</i>{{name}}
+            </span>
+          </div>
+          <div class="run-info"><b>{{ openingResult ? '正在打开报告' : job?.message }}</b><strong>{{progressPercent}}%</strong></div>
+          <progress :value="progressPercent" max="100" aria-label="任务整体进度"></progress>
+          <div class="run-info"><h2>稽核进度 · {{finished.length}} / {{liveTotal || '—'}}</h2>
+            <span v-if="streamOffline" role="status">明细连接中断，正在重连</span>
+            <span v-else-if="currentCheck && stageIndex===1">{{currentCheck.item_id}}　{{currentCheck.item_name}}</span>
+          </div>
+          <div class="check-totals">
+            <div v-for="key in statusOrder" :key="key" :class="key">{{statusLabels[key]}} <b>{{finished.filter(row=>row.status===key).length}}</b></div>
+          </div>
+          <div class="check-log">
+            <p v-if="!recentChecks.length">{{stageIndex===0?'解析完成后将列出各项稽核状态':'等待稽核明细'}}</p>
+            <div v-for="item in recentChecks" :key="item.item_id">
+              <code>{{item.item_id}}</code><span>{{item.item_name}}</span>
+              <span class="status-pill" :class="item.status">{{item.status ? statusLabels[item.status] || item.status : (job && terminalStatuses.has(job.status) ? '已停止' : '执行中')}}</span>
+            </div>
+          </div>
+        </section>
         <div v-if="job?.status === 'cancelled' || job?.status === 'failed'" class="terminal-state glass-panel"><h3>{{ job.status === 'cancelled' ? '任务已取消' : '任务执行失败' }}</h3><p>{{ job.error || job.message }}</p><button class="secondary-action" @click="resetHome">返回首页</button></div>
       </section>
 
@@ -1211,26 +819,77 @@ onBeforeUnmount(() => {
       </section>
 
       <section v-else-if="summary" class="results-view">
-        <div class="result-heading"><div><div class="kicker"><span></span>稽核已完成</div><h1>{{ summary.system.name }}</h1><p>{{ summary.system.department }} · {{ summary.generated_at }}</p></div><div class="result-actions"><button class="secondary-action" @click="resetHome">稽核其他系统</button><a class="primary-link" :href="reportUrl()">下载离线汇总报告 <i>↓</i></a></div></div>
-        <section v-if="summary.audit.material_checks?.length" class="material-checks glass-panel" aria-label="文件核验">
-          <h3>文件核验</h3><p>按材料汇总检查结果；依赖不可用的稽核项不执行，也不调用模型。</p>
+        <div class="result-heading"><div><div class="kicker"><span></span>稽核已完成</div><h1 :title="summary.system.name">{{ systemName(summary.system.name) }}</h1><p><span v-if="department(summary.system.department)">{{department(summary.system.department)}} · </span>{{displayTime(summary.generated_at)}}</p></div><div class="result-actions"><button v-if="fromHistory" class="secondary-action" @click="enterHistory">返回历史</button><button v-else class="secondary-action" @click="resetHome">稽核其他系统</button><a class="primary-link" :href="reportUrl()">下载报告 <i>↓</i></a></div></div>
+        <nav class="check-totals result-totals" aria-label="按结果筛选">
+          <button v-for="key in ['',...statusOrder]" :key="key" :aria-pressed="statusFilter===key" :class="key" @click="statusFilter=key;reasonFilter=''">
+            {{statusLabels[key] || '全部稽核项'}}<b>{{key ? count(key) : summary.audit.item_count}}</b>
+          </button>
+        </nav>
+        <div class="review-kinds" v-if="Object.keys(reviewCounts).length">
+          <strong>复核方向</strong>
+          <button v-for="(n,k) in reviewCounts" :key="k" :aria-pressed="reasonFilter===k"
+            @click="reasonFilter=reasonFilter===k?'':String(k);statusFilter=''">{{k}} · {{n}}</button>
+        </div>
+        <section v-if="Object.keys(reviewCounts).length" class="briefing">
+          <div>
+            <button v-if="!reportReview" :disabled="reportBusy" @click="analyzeReport">{{reportBusy?'正在汇总…':reportError?'重新分析':'模型汇总待处理项'}}</button>
+            <strong v-else>优先核对建议 · {{reportReview.model}}</strong>
+            <span role="status">{{reportError || (reportReview?'点击编号核对首轮证据，建议仅供参考。':'按需发送本次全部待处理项的摘要，归纳共性问题与处理顺序。')}}</span>
+          </div>
+          <article v-for="(entry,index) in reportReview?.groups" :key="index">
+            <b>{{index+1}}. {{entry.summary}}</b>
+            <p>{{entry.action}}</p>
+            <button v-for="id in entry.ids" :key="id" @click="openEvidence(id)">{{id}}</button>
+          </article>
+        </section>
+        <details v-if="summary.audit.material_checks?.length" class="material-checks glass-panel" aria-label="文件核验">
+          <summary>文件核验 · 解析 {{summary.parse.file_count}} 份，失败 {{summary.parse.failed_file_count}} 份　/　{{summary.audit.material_checks.filter(c=>c.status!=='available').length}} 类材料需关注</summary>
           <div class="material-check-grid"><details v-for="check in summary.audit.material_checks" :key="check.material" :open="check.status !== 'available'" class="material-check" :class="check.status">
             <summary><b>{{ check.material }}</b><span>{{ check.message }}</span></summary>
             <p v-if="check.files.length">{{ check.files.join('、') }}</p>
             <p>关联稽核项：{{ check.affected_items.join('、') }}</p>
             <p v-if="check.blocked_items.length">未执行或待确认：{{ check.blocked_items.join('、') }}</p>
           </details></div>
-        </section>
-        <div class="metric-grid"><article class="metric-card glass-panel"><span>稽核项总数</span><strong>{{ summary.audit.item_count }}</strong><small>含已执行、未执行和人工校核项</small></article><article class="metric-card glass-panel success"><span>通过</span><strong>{{ count('passed') }}</strong><small>{{ passRate }}% 总体通过率</small></article><article class="metric-card glass-panel danger"><span>不通过</span><strong>{{ count('failed') }}</strong><small>规则不通过或执行异常；材料缺失单列</small></article><article class="metric-card glass-panel warning"><span>不适用</span><strong>{{ notApplicableCount }}</strong><small>业务明确无需执行</small></article><article class="metric-card glass-panel"><span>未执行</span><strong>{{ count('skipped') }}</strong><small>依赖材料缺失或解析失败</small></article><article class="metric-card glass-panel warning"><span>需人工校核</span><strong>{{ count('needs_review') }}</strong><small>需确认材料或识别结果</small></article><article class="metric-card glass-panel"><span>解析材料</span><strong>{{ summary.parse.file_count }}</strong><small>{{ summary.parse.failed_file_count ? `${summary.parse.failed_file_count} 份失败` : '全部完成' }}</small></article></div>
-        <div class="result-layout"><aside class="chart-panel glass-panel"><div class="panel-title"><span>状态分布</span><small>执行结果与待处理状态分列</small></div><div ref="chartEl" class="status-chart"></div><div class="chart-legend"><div><i class="green"></i><span>通过</span><b>{{ count('passed') }}</b></div><div><i class="red"></i><span>不通过</span><b>{{ count('failed') }}</b></div><div><i class="amber"></i><span>不适用</span><b>{{ notApplicableCount }}</b></div></div><div class="chart-legend"><div><i class="gray"></i><span>未执行</span><b>{{ count('skipped') }}</b></div><div><i class="amber"></i><span>需人工校核</span><b>{{ count('needs_review') }}</b></div></div><div class="parse-summary"><div><span>材料解析</span><b :class="summary.parse.failed_file_count ? 'text-amber' : 'text-green'">{{ summary.parse.failed_file_count ? '部分异常' : '正常' }}</b></div><div><span>离线报告</span><b class="text-green">已生成</b></div></div></aside>
-          <section class="audit-panel glass-panel"><div class="audit-toolbar"><div><div class="panel-title"><span>稽核结果明细</span><small>支持搜索和条件筛选</small></div><p>点击任意稽核项查看字段、问题和来源证据</p></div><div class="filters"><label><i></i><input v-model="search" placeholder="搜索编号或问题"></label><select v-model="groupFilter"><option value="">全部分类</option><option v-for="group in groups" :key="group.code" :value="group.code">{{ group.label }}</option></select><select v-model="statusFilter"><option value="">全部状态</option><option v-for="status in statuses" :key="status" :value="status">{{ statusLabels[status] }}</option></select></div></div>
-            <div class="audit-table-head"><span>稽核项</span><span>状态</span><span>中间提取内容</span><span>稽核结论</span><span></span></div>
-            <div class="audit-list"><button v-for="item in filteredItems" :key="item.item_id" class="audit-row" @click="openDetail(item)"><span class="audit-identity"><b class="audit-name">{{ item.item_name }}</b><small class="audit-input" :title="item.source_documents?.join('\n')"><i>输入</i>{{ inputMaterialLabel(item) }}</small><small v-if="item.check_scope" class="audit-input" :title="item.check_scope.description">{{ item.check_scope.label }}</small><small class="audit-id">{{ item.item_id }}</small></span><span class="status-pill" :class="item.status"><i></i>{{ statusLabels[item.status] || item.status }}</span><span class="audit-extracted" :class="{ empty: !item.extracted_summary?.length }">{{ extractedPreview(item) }}</span><span class="audit-message">{{ item.message }} <small v-if="item.issues?.length">{{ item.issues.length }} 条问题</small></span><i class="row-arrow">→</i></button><div v-if="!filteredItems.length" class="empty-result">没有符合当前筛选条件的结果</div></div>
+        </details>
+        <div class="review-layout">
+          <section class="audit-panel glass-panel"><div class="audit-toolbar"><div><div class="panel-title"><span>稽核结果明细</span><small>当前 {{ filteredItems.length }} 项</small></div><p>优先显示待处理项，点击查看问题、来源及提取字段</p></div><div class="filters"><label><i></i><input v-model="search" placeholder="搜索编号、问题或文件"></label><select v-model="groupFilter"><option value="">全部分类</option><option v-for="group in groups" :key="group.code" :value="group.code">{{ group.label }}</option></select><button v-if="search || groupFilter || statusFilter || reasonFilter" class="clear-filters" @click="search='';groupFilter='';statusFilter='';reasonFilter=''">重置筛选</button></div></div>
+            <div class="audit-table-head"><span>稽核项</span><span>状态</span><span>稽核结论</span><span></span></div>
+            <div class="audit-list"><button v-for="item in filteredItems" :key="item.item_id" class="audit-row" @click="openDetail(item)"><span class="audit-identity"><b class="audit-name">{{ item.item_name }}</b><small class="audit-input" :title="item.source_documents?.join('\n')"><i>输入</i>{{ inputMaterialLabel(item) }}</small><small v-if="item.check_scope" class="audit-input" :title="item.check_scope.description">{{ item.check_scope.label }}</small><small class="audit-id">{{ item.item_id }}</small></span><span class="status-pill" :class="item.status"><i></i>{{ statusLabels[item.status] || item.status }}</span><span class="audit-message"><b v-if="item.analysis?.kind" class="reason-tag">{{item.analysis.kind}}</b>{{ item.analysis?.title || item.message }} <small v-if="item.issues?.length && !item.analysis?.sections.length">{{ item.issues.length }} 条问题</small></span><i class="row-arrow">→</i></button><div v-if="!filteredItems.length" class="empty-result">没有符合当前筛选条件的结果</div></div>
           </section>
         </div>
       </section>
     </main>
 
-    <Transition name="drawer"><div v-if="selectedItem" class="drawer-backdrop" @click.self="selectedItem = null"><aside class="detail-drawer"><header><div class="drawer-audit-title"><span><b class="audit-name">{{ selectedItem.item_name }}</b><small class="audit-id">{{ selectedItem.item_id }}</small></span><span class="status-pill" :class="selectedItem.status"><i></i>{{ statusLabels[selectedItem.status] }}</span></div><button @click="selectedItem = null" aria-label="关闭详情">×</button></header><div class="drawer-body"><div class="detail-hero"><small>稽核结论</small><h2>{{ selectedItem.message }}</h2><p v-if="selectedItem.check_scope" class="check-scope"><b>{{ selectedItem.check_scope.label }}</b>：{{ selectedItem.check_scope.description }}</p></div><div v-if="detailLoading" class="detail-loading"><i></i><span>正在读取字段与稽核证据…</span></div><template v-else><section><div class="section-label">中间提取内容</div><div v-if="detailFields().length" class="extracted-field-list"><div v-for="([field, value]) in detailFields()" :key="field"><b>{{ field }}</b><pre>{{ formatFieldValue(value) }}</pre></div></div><p v-else class="no-issue">该稽核项没有生成提取字段。</p></section><section class="detail-ai-section"><div class="section-label">模型说明</div><div v-if="detailNarration()?.status === 'completed'" class="saved-ai-narration"><div><b>{{ detailNarration()?.model || '统一模型' }}</b><small v-if="detailNarration()?.cached">缓存结果</small></div><p>{{ detailNarration()?.text || '模型未返回可显示的说明。' }}</p></div><div v-else-if="detailNarration()?.status === 'skipped'" class="saved-ai-skipped"><p>{{ narrationFailure(detailNarration()) }}</p></div><div v-else-if="detailNarration()" class="saved-ai-failure"><b>{{ narrationFailureTitle(detailNarration()) }}</b><p>{{ narrationFailure(detailNarration()) }}</p><small>原稽核状态未受影响。</small></div><p v-else class="no-issue">未生成模型说明，本项已按现有逻辑完成稽核。</p></section><section><div class="section-label">问题与证据</div><div v-if="selectedItem.issues?.length" class="issue-stack"><div v-for="issue in selectedItem.issues" :key="issue">{{ issue }}</div></div><p v-else class="no-issue">该稽核项未记录问题。</p></section><section><div class="section-label">来源材料</div><div class="source-stack"><div v-for="source in selectedItem.source_documents" :key="source">{{ source }}</div><p v-if="!selectedItem.source_documents.length">未关联来源文件</p></div></section><details class="technical-details"><summary>查看完整技术 JSON</summary><pre>{{ JSON.stringify(selectedDetail, null, 2) }}</pre></details></template></div></aside></div></Transition>
+    <Transition name="drawer"><div v-if="selectedItem" class="drawer-backdrop" @click.self="selectedItem = null"><aside class="detail-drawer" :key="selectedItem.item_id"><header><div class="drawer-audit-title"><span><b class="audit-name">{{ selectedItem.item_name }}</b><small class="audit-id">{{ selectedItem.item_id }}</small></span><span class="status-pill" :class="selectedItem.status"><i></i>{{ statusLabels[selectedItem.status] }}</span></div><button @click="selectedItem = null" aria-label="关闭详情">×</button></header><div class="drawer-body"><div class="detail-hero concise-result">
+          <small>首轮稽核结论 <b v-if="selectedItem.analysis?.kind"> · {{selectedItem.analysis.kind}}</b></small>
+          <h2>{{ selectedItem.analysis?.title || selectedItem.message }}</h2>
+          <ul v-if="selectedItem.analysis?.facts.length" class="analysis-facts">
+            <li v-for="(fact,n) in selectedItem.analysis.facts" :key="n">{{fact}}</li>
+          </ul>
+          <p v-if="selectedItem.analysis?.action">{{selectedItem.analysis.action}}</p><p v-if="selectedItem.check_scope" class="check-scope"><b>{{ selectedItem.check_scope.label }}</b>：{{ selectedItem.check_scope.description }}</p></div>
+        <div v-if="selectedItem.analysis?.sections.length" class="issue-groups">
+          <details v-for="section in selectedItem.analysis.sections" :key="section.name">
+            <summary>{{section.name}} <b>{{section.count}} {{section.unit || '项'}}</b></summary>
+            <div v-for="row in section.rows" :key="row.label">
+              <strong>{{row.label}}<template v-if="!section.unit"> · {{row.fields.length}} 项</template></strong>
+              <p>{{row.fields.join('、')}}</p>
+            </div>
+          </details>
+        </div>
+        <div v-if="selectedItem.analysis?.kind" class="advice-panel">
+          <template v-if="review?.advice">
+            <strong>模型建议 · {{review.advice.model}}</strong>
+            <p>{{review.advice.summary}}</p><p>{{review.advice.action}}</p>
+            <small>依据本次稽核记录归纳，未经原件复核，不改变首轮判定。</small>
+          </template>
+          <template v-else>
+            <button :disabled="review?.loading" @click="analyze(selectedItem)">{{review?.loading?'正在分析…':review?.error?'重试分析':'模型分析'}}</button>
+            <small role="status">{{review?.error || '将本项摘要及问题样例发送给已配置模型，获取核对建议。'}}</small>
+          </template>
+        </div>
+        <details v-if="selectedItem.analysis && selectedItem.analysis.title!==selectedItem.message" class="raw-evidence">
+          <summary>原始结论</summary><p>{{selectedItem.message}}</p>
+        </details>
+        <div v-if="detailLoading" class="detail-loading"><i></i><span>正在读取字段与稽核证据…</span></div><template v-else><p v-if="selectedDetail?.error" class="error-banner">{{selectedDetail.error}}</p><details class="raw-evidence" :open="!selectedItem.analysis?.sections.length && (selectedItem.issues?.length||0)<=3"><summary>问题与证据 · {{selectedItem.issues?.length||0}}</summary><div v-if="selectedItem.issues?.length" class="issue-stack"><div v-for="issue in selectedItem.issues" :key="issue">{{ issue }}</div></div><p v-else class="no-issue">该稽核项未记录问题。</p></details><section><div class="section-label">来源材料</div><div class="source-stack"><div v-for="source in selectedItem.source_documents" :key="source">{{ source }}</div><p v-if="!selectedItem.source_documents.length">未关联来源文件</p></div></section><details class="raw-evidence" :open="!selectedItem.analysis?.sections.length && detailFields().length<=6"><summary>中间提取内容</summary><div v-if="detailFields().length" class="extracted-field-list"><div v-for="([field, value]) in detailFields()" :key="field"><b>{{ field }}</b><pre>{{ formatFieldValue(value) }}</pre></div></div><p v-else class="no-issue">该稽核项没有生成提取字段。</p></details><details class="technical-details"><summary>查看完整技术 JSON</summary><pre>{{ JSON.stringify(selectedDetail, null, 2) }}</pre></details></template></div></aside></div></Transition>
   </div>
 </template>

@@ -90,6 +90,7 @@ class AuditConfigTests(unittest.TestCase):
         with patch.object(worker,'STAGING_ROOT',self.root/'stage'), patch.object(worker,'append_event'), patch.object(worker,'preview_source',return_value={'recognized_count':0,'category_counts':{}}), patch.object(worker,'run_unit_parse',return_value=parse), patch.object(worker,'run_unit_audits',return_value={'item_count':0,'counts':{},'items':[]}) as run:
             self.assertEqual(worker.run_job('job',self.db.path),0)
         self.assertEqual(run.call_args.kwargs['item_ids'],['FX-01'])
+        self.assertIsNone(run.call_args.kwargs.get('on_item_ready'))
 
 
 if __name__=='__main__': unittest.main()

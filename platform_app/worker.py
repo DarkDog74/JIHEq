@@ -386,7 +386,7 @@ def run_job(job_id: str, database_path: Path) -> int:
             db.update_job(
                 job_id,
                 stage="auditing",
-                progress=0.35 + 0.35 * ((current - 1) / total),
+                progress=0.35 + 0.60 * ((current - 1) / total),
                 message=str(payload.get("message") or "正在稽核"),
             )
         elif event_type == "audit_complete":
@@ -396,7 +396,7 @@ def run_job(job_id: str, database_path: Path) -> int:
                 job_id,
                 stage="auditing",
                 progress=0.35 + 0.60 * (current / total),
-                message=f"{payload.get('item_id') or '当前稽核项'} 已完成规则与 LLM 处理",
+                message=f"{payload.get('item_id') or '当前稽核项'} 已完成稽核",
             )
 
     db.update_job(job_id, status="running", stage="parsing", progress=0.03, message="正在分析系统材料")
@@ -404,39 +404,11 @@ def run_job(job_id: str, database_path: Path) -> int:
     preview = preview_source(source)
     parse_result = run_unit_parse(source, parsed_dir, on_event=emit)
     db.update_job(job_id, stage="auditing", progress=0.35, message="解析完成，开始运行全部稽核项")
-    def _make_ai_service():
-        try:
-            return create_ai_service()
-        except Exception:
-            # AI is an optional attachment. Initialization failure must not stop auditing.
-            return None
-
-    def narrate_before_publish(payload: dict[str, object]) -> dict[str, object]:
-        item_id = str(payload.get("item_id") or "")
-        current = int(payload.get("current") or 0)
-        total = max(int(payload.get("total") or 1), 1)
-        db.update_job(
-            job_id,
-            stage="auditing",
-            progress=0.35 + 0.60 * ((current - 1) / total),
-            message=f"规则已完成，LLM 正在处理 {item_id}",
-        )
-        # 每个稽核项都重新构造一次 AI 服务，也就是重新读一次模型配置。
-        # 原先在任务开始时读一次就缓存全程，导致调思考参数、token 上限时
-        # 必须取消任务重跑才生效——调参阶段这样太折磨人。
-        # 重新构造很便宜：HTTP 客户端本来就是每次调用新建的。
-        ai_service = _make_ai_service()
-        _seed_ai_cache(ai_service, payload, final)
-        # 把 AI 流式事件转发给前端：右侧面板靠它显示正在处理哪一项、
-        # 正文也随流式增长。delta 由 _make_ai_emitter 节流合并，
-        # 不会把事件文件写爆。最终仍以 ai_completed 里的完整正文定稿。
-        return _run_ai_item(ai_service, payload, _make_ai_emitter(emit))
-
+    # Rule-specific model calls run inside the audit. Publish their decisions directly.
     audit_summary = run_unit_audits(
         parsed_dir,
         audits_dir,
         on_event=emit,
-        on_item_ready=narrate_before_publish,
         item_ids=json.loads(job["audit_item_ids"]) if job.get("audit_item_ids") else None,
     )
 

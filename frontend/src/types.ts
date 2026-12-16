@@ -117,6 +117,13 @@ export interface Job {
 }
 
 export interface AuditItem {
+  analysis?: {
+    title: string
+    kind: string
+    action: string
+    facts:string[]
+    sections: {name:string; count:number; unit?:string; rows:{label:string; fields:string[]}[]}[]
+  }
   item_id: string
   item_name: string
   status: AuditStatus

@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from .audit_service import normalize_audit_summary, paired_item_ids, available_item_ids
 from . import audit_config
 from core.audit_catalog import audit_item_name, audit_group_name
+from .result_analysis import advise, enrich, report_advice
 from .config import PROJECT_ROOT, UPLOAD_ROOT, ai_config_status
 from .database import Database
 from .events import event_path
@@ -545,7 +546,7 @@ def _load_summary(system: dict[str, object]) -> tuple[Path, dict[str, object]]:
     if not path.is_file():
         raise HTTPException(status_code=404, detail="该系统还没有可用结果")
     payload = json.loads(path.read_text(encoding="utf-8-sig"))
-    return path, normalize_audit_summary(payload)
+    return path, enrich(normalize_audit_summary(payload))
 
 
 def _load_result_json(output: Path, relative: object) -> dict[str, object] | None:
@@ -652,6 +653,53 @@ def job_summary(job_id: str) -> dict[str, object]:
 @app.get("/api/jobs/{job_id}/audits/{item_id}")
 def job_audit_detail(job_id: str, item_id: str) -> dict[str, object]:
     return _audit_detail(_job_result_system(job_id), item_id)
+
+
+def _analyze_item(system: dict, item_id: str, generated_at: str):
+    _, payload = _load_summary(system)
+    if payload.get("generated_at") != generated_at:
+        raise HTTPException(409, "结果版本已更新，请重新打开报告")
+    item = next((x for x in payload["audit"]["items"] if x.get("item_id") == item_id), None)
+    if not item:
+        raise HTTPException(404, "找不到稽核项")
+    if not item["analysis"]["kind"]:
+        raise HTTPException(400, "该项无需复核")
+    try:
+        return advise(item)
+    except Exception:
+        raise HTTPException(502, "模型暂不可用或返回格式异常，已保留规则摘要，可稍后重试") from None
+
+
+def _analyze_report(system: dict, generated_at: str):
+    _, payload = _load_summary(system)
+    if payload.get("generated_at") != generated_at:
+        raise HTTPException(409, "结果版本已更新，请重新打开报告")
+    if not any(i["analysis"]["kind"] for i in payload["audit"]["items"]):
+        raise HTTPException(400, "没有待核对项")
+    try:
+        return report_advice(payload)
+    except Exception:
+        raise HTTPException(502, "模型未能生成有效的复核建议，请按复核方向查看或稍后重试") from None
+
+
+@app.post("/api/jobs/{job_id}/analysis")
+def job_review(job_id: str, generated_at: str):
+    return _analyze_report(_job_result_system(job_id), generated_at)
+
+
+@app.post("/api/systems/{system_id}/analysis")
+def system_review(system_id: str, generated_at: str):
+    return _analyze_report(_system_or_404(system_id), generated_at)
+
+
+@app.post("/api/jobs/{job_id}/audits/{item_id}/analysis")
+def job_analysis(job_id: str, item_id: str, generated_at: str):
+    return _analyze_item(_job_result_system(job_id), item_id, generated_at)
+
+
+@app.post("/api/systems/{system_id}/audits/{item_id}/analysis")
+def system_analysis(system_id: str, item_id: str, generated_at: str):
+    return _analyze_item(_system_or_404(system_id), item_id, generated_at)
 
 
 @app.get("/api/jobs/{job_id}/report")
