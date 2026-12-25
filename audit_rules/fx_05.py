@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -22,7 +23,7 @@ def audit_fx_05(fields: Mapping[str, Any]) -> dict[str, Any]:
     quantity_source = str(fields.get("风险评估报告数量来源") or "数量列")
     source_label = "IP行统计" if quantity_source == "IP行兜底" else "“数量”列合计"
     difference = risk_count - asset_count
-    passed = difference == 0
+    passed = abs(difference) <= option("tolerance", 0)
     issues = (
         []
         if passed

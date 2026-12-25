@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AuditMethod from './AuditMethod.vue'
 import { animate, stagger } from 'motion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import ReportGeneration from './ReportGeneration.vue'
@@ -662,7 +663,7 @@ onBeforeUnmount(() => {
         <span><strong>浙江移动-定级备案工作台</strong></span>
       </button>
       <span class="account-name"><i>{{user.username.slice(0,1).toUpperCase()}}</i>{{ user.username }}</span><button class="header-link-btn" @click="emit('logout')">退出登录</button>
-      <div v-if="!['generation','filing','compliance','three-sync'].includes(view)" class="header-status"><span class="rule-dot"></span><b>{{ auditItemCount || '—' }}</b><small>项稽核规则</small></div>
+      <div v-if="!['generation','filing','compliance','three-sync'].includes(view)" class="header-status"><span class="rule-dot"></span><b>{{ auditItemCount || '—' }}</b><small>个稽核项</small></div>
     </header>
 
     <nav v-if="view !== 'running'" id="main-menu" class="audit-side" aria-label="功能导航">
@@ -675,7 +676,7 @@ onBeforeUnmount(() => {
       <button :class="{selected:view==='grading-assignment'}" @click="switchFeature('grading-assignment')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z M4 10h16 M10 4v16 M4 15h16"/></svg>赋值参考</button>
       <template v-if="user.role==='admin'">
         <strong>系统工具</strong>
-        <button :class="{selected:view==='audit-config'}" @click="switchFeature('audit-config')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h3l2-3 M11 5h10 M3 13h3l2-3 M11 12h10 M3 20h3l2-3 M11 19h10"/></svg>稽核项配置</button>
+        <button :class="{selected:view==='audit-config'}" @click="switchFeature('audit-config')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h3l2-3 M11 5h10 M3 13h3l2-3 M11 12h10 M3 20h3l2-3 M11 19h10"/></svg>稽核项中心</button>
         <button v-if="!['generation','filing','compliance','three-sync'].includes(view)" :class="{selected:view==='settings'}" @click="enterSettings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6 M13 7h8 M3 17h10 M17 17h4 M9 5h4v4H9z M13 15h4v4h-4z"/></svg>模型配置</button>
       </template>
     </nav>
@@ -854,13 +855,13 @@ onBeforeUnmount(() => {
         <div class="review-layout">
           <section class="audit-panel glass-panel"><div class="audit-toolbar"><div><div class="panel-title"><span>稽核结果明细</span><small>当前 {{ filteredItems.length }} 项</small></div><p>优先显示待处理项，点击查看问题、来源及提取字段</p></div><div class="filters"><label><i></i><input v-model="search" placeholder="搜索编号、问题或文件"></label><select v-model="groupFilter"><option value="">全部分类</option><option v-for="group in groups" :key="group.code" :value="group.code">{{ group.label }}</option></select><button v-if="search || groupFilter || statusFilter || reasonFilter" class="clear-filters" @click="search='';groupFilter='';statusFilter='';reasonFilter=''">重置筛选</button></div></div>
             <div class="audit-table-head"><span>稽核项</span><span>状态</span><span>稽核结论</span><span></span></div>
-            <div class="audit-list"><button v-for="item in filteredItems" :key="item.item_id" class="audit-row" @click="openDetail(item)"><span class="audit-identity"><b class="audit-name">{{ item.item_name }}</b><small class="audit-input" :title="item.source_documents?.join('\n')"><i>输入</i>{{ inputMaterialLabel(item) }}</small><small v-if="item.check_scope" class="audit-input" :title="item.check_scope.description">{{ item.check_scope.label }}</small><small class="audit-id">{{ item.item_id }}</small></span><span class="status-pill" :class="item.status"><i></i>{{ statusLabels[item.status] || item.status }}</span><span class="audit-message"><b v-if="item.analysis?.kind" class="reason-tag">{{item.analysis.kind}}</b>{{ item.analysis?.title || item.message }} <small v-if="item.issues?.length && !item.analysis?.sections.length">{{ item.issues.length }} 条问题</small></span><i class="row-arrow">→</i></button><div v-if="!filteredItems.length" class="empty-result">没有符合当前筛选条件的结果</div></div>
+            <div class="audit-list"><button v-for="item in filteredItems" :key="item.item_id" class="audit-row" @click="openDetail(item)"><span class="audit-identity"><b class="audit-name">{{ item.item_name }}<AuditMethod :mode="item.audit_method"/></b><small class="audit-input" :title="item.source_documents?.join('\n')"><i>输入</i>{{ inputMaterialLabel(item) }}</small><small v-if="item.check_scope" class="audit-input" :title="item.check_scope.description">{{ item.check_scope.label }}</small><small class="audit-id">{{ item.item_id }}</small></span><span class="status-pill" :class="item.status"><i></i>{{ statusLabels[item.status] || item.status }}</span><span class="audit-message"><b v-if="item.analysis?.kind" class="reason-tag">{{item.analysis.kind}}</b>{{ item.analysis?.title || item.message }} <small v-if="item.issues?.length && !item.analysis?.sections.length">{{ item.issues.length }} 条问题</small></span><i class="row-arrow">→</i></button><div v-if="!filteredItems.length" class="empty-result">没有符合当前筛选条件的结果</div></div>
           </section>
         </div>
       </section>
     </main>
 
-    <Transition name="drawer"><div v-if="selectedItem" class="drawer-backdrop" @click.self="selectedItem = null"><aside class="detail-drawer" :key="selectedItem.item_id"><header><div class="drawer-audit-title"><span><b class="audit-name">{{ selectedItem.item_name }}</b><small class="audit-id">{{ selectedItem.item_id }}</small></span><span class="status-pill" :class="selectedItem.status"><i></i>{{ statusLabels[selectedItem.status] }}</span></div><button @click="selectedItem = null" aria-label="关闭详情">×</button></header><div class="drawer-body"><div class="detail-hero concise-result">
+    <Transition name="drawer"><div v-if="selectedItem" class="drawer-backdrop" @click.self="selectedItem = null"><aside class="detail-drawer" :key="selectedItem.item_id"><header><div class="drawer-audit-title"><span><b class="audit-name">{{ selectedItem.item_name }}<AuditMethod :mode="selectedItem.audit_method"/></b><small class="audit-id">{{ selectedItem.item_id }}</small></span><span class="status-pill" :class="selectedItem.status"><i></i>{{ statusLabels[selectedItem.status] }}</span></div><button @click="selectedItem = null" aria-label="关闭详情">×</button></header><div class="drawer-body"><div class="detail-hero concise-result">
           <small>首轮稽核结论 <b v-if="selectedItem.analysis?.kind"> · {{selectedItem.analysis.kind}}</b></small>
           <h2>{{ selectedItem.analysis?.title || selectedItem.message }}</h2>
           <ul v-if="selectedItem.analysis?.facts.length" class="analysis-facts">
@@ -887,6 +888,14 @@ onBeforeUnmount(() => {
             <small role="status">{{review?.error || '将本项摘要及问题样例发送给已配置模型，获取核对建议。'}}</small>
           </template>
         </div>
+        <section v-if="selectedItem.checks?.length" class="raw-evidence">
+          <h3>组合检查明细</h3>
+          <article v-for="(check,i) in selectedItem.checks" :key="i">
+            <b>{{check.status==='passed'?'通过':check.status==='failed'?'不通过':'需复核'}} · {{check.image||'条件 '+check.step}}</b>
+            <p>{{check.message}}</p><p v-if="check.evidence">正文证据 · {{check.evidence}}</p>
+            <p v-if="check.visual">图片识别 · {{check.visual}}</p>
+          </article>
+        </section>
         <details v-if="selectedItem.analysis && selectedItem.analysis.title!==selectedItem.message" class="raw-evidence">
           <summary>原始结论</summary><p>{{selectedItem.message}}</p>
         </details>

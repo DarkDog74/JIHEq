@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -56,14 +57,13 @@ def audit_fhx_05(fields: Mapping[str, Any]) -> dict[str, Any]:
             "message": "非一级不查",
         }
 
-    passed = readable_count > 0
+    passed = readable_count >= option("reports", 1)
     issues: list[str] = []
     if not passed:
-        issues.append(
-            "一级系统没有可读取的风险评估报告"
-            if report_count
-            else "一级系统缺少风险评估报告"
-        )
+        if readable_count:
+            issues.append(f"仅有{readable_count}份可读报告，未达到要求")
+        else:
+            issues.append("一级系统没有可读取的风险评估报告" if report_count else "一级系统缺少风险评估报告")
     return {
         "item_id": "FHX-05",
         "passed": passed,

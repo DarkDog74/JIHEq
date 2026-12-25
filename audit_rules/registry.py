@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
+
+# Per-execution settings, isolated across concurrent previews and jobs.
+prompt_override = ContextVar("prompt_override", default="")
+response_minimum = ContextVar("response_minimum", default=2)
 
 
 AuditRuleFunction = Callable[[Mapping[str, Any]], dict[str, Any]]
@@ -55,3 +60,10 @@ def get_rule_spec(item_id: str) -> AuditRuleSpec:
 
 def list_rule_items() -> list[str]:
     return sorted(_RULES)
+
+
+_active = ContextVar("native_rule_settings", default={})
+
+
+def option(name, default):
+    return _active.get().get(name, default)

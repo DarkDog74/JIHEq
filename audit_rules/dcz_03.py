@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -42,6 +43,8 @@ def audit_dcz_03(fields: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(missing, list) or missing != expected_missing:
         raise ValueError("缺失材料与材料存在性不一致")
 
+    material_names = option("materials", material_names)
+    missing = [x for x in missing if x in material_names]
     passed = not missing
     issues = [] if passed else ["缺少材料：" + "、".join(missing)]
     return {

@@ -220,7 +220,8 @@ class JobManager:
 
     def create_job(self, source_path: str, *, owner_user_id: str | None = None) -> dict[str, object]:
         from .audit_service import paired_item_ids
-        selected_items = paired_item_ids()
+        from .rule_center import snapshot
+        selected_items = snapshot(paired_item_ids())
         if not selected_items:
             raise ValueError("没有启用的稽核项")
         active = self.db.get_active_job()

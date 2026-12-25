@@ -1,5 +1,6 @@
 """Local-only Windows entry point. Keep state outside the versioned runtime."""
 import getpass
+from datetime import datetime
 import os
 from pathlib import Path
 import socket
@@ -56,6 +57,8 @@ def main():
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", port))
         setup()
+        with (root / "logs" / "startup.log").open("a", encoding="utf-8") as log:
+            print(datetime.now().isoformat(timespec="seconds"), origin, file=log)
         url = origin + prefix + "/"
         print(f"定级备案工作台 {url}\n数据目录 {data}\n运行期间请保留此窗口，按 Ctrl+C 退出。", flush=True)
         if "--no-browser" not in sys.argv:

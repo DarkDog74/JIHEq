@@ -135,7 +135,8 @@ def audit_ylbg_05(fields: Mapping[str, Any]) -> dict[str, Any]:
             results.append(_failed_image_result(item, label, reason))
             continue
 
-        prompt = _PROMPT_TEMPLATE.format(label=label)
+        from .registry import prompt_override
+        prompt = (prompt_override.get() or _PROMPT_TEMPLATE).format(label=label)
         try:
             reply = _chat_with_images(prompt, [image_path], max_tokens=768)
         except (ModelNotConfiguredError, ModelCallError, OSError) as error:

@@ -126,6 +126,8 @@ export interface AuditItem {
   }
   item_id: string
   item_name: string
+  audit_method?: string
+  checks?: {step:number;status:string;message:string;evidence?:string;visual?:string;image?:string}[]
   status: AuditStatus
   reason_code?: string
   message: string

@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -24,6 +25,8 @@ def audit_dj_03(fields: Mapping[str, Any]) -> dict[str, Any]:
         for field in _REQUIRED_FIELDS
     }
     missing = [field for field, value in normalized.items() if value is None]
+    if option("ignore_case", False) and not missing:
+        normalized = {k:v.casefold() for k,v in normalized.items()}
     consistent = not missing and normalized["页眉"] == normalized["文档名称"]
 
     issues: list[str] = []

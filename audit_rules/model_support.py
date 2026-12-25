@@ -278,7 +278,8 @@ def topology_is_clear(payload: Mapping[str, Any]) -> bool:
 
 
 def topology_prompt(image_count: int) -> str:
-    return TOPOLOGY_PROMPT_TEMPLATE.replace("{count}", str(image_count))
+    from .registry import prompt_override
+    return (prompt_override.get() or TOPOLOGY_PROMPT_TEMPLATE).replace("{count}", str(image_count))
 
 
 def extract_node_ips(payload: Mapping[str, Any]) -> list[str]:

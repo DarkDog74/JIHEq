@@ -200,6 +200,7 @@ def run_unit_audits(
     on_event: EventCallback | None = None,
     on_item_ready: ItemReadyCallback | None = None,
     item_ids: list[str] | None = None,
+    source_dir: Path | None = None,
 ) -> dict[str, object]:
     parsed = Path(parsed_dir).resolve()
     output = Path(output_dir).resolve()
@@ -207,16 +208,53 @@ def run_unit_audits(
         raise FileNotFoundError(f"单系统解析结果不存在：{parsed}")
     output.mkdir(parents=True, exist_ok=True)
     items = paired_item_ids() if item_ids is None else list(item_ids)
-    if item_ids is not None and (not items or set(items) - set(available_item_ids())):
+    from . import rule_center
+    if item_ids is None:
+        items = rule_center.snapshot(items)
+    custom = rule_center.resolve(items)
+    sources_by_id = {x: custom[x].source if x in custom else x for x in items}
+    from . import flow_checks
+    dependencies = {token:flow_checks.sources(custom[token].steps) if token in custom and custom[token].steps else [source]
+                    for token,source in sources_by_id.items()}
+    all_sources = list(dict.fromkeys(k for keys in dependencies.values() for k in keys))
+    if not items or set(all_sources) - set(available_item_ids()):
         raise ValueError("任务的稽核项列表无效")
     failed_records = _load_failed_parse_records(parsed)
     from .material_checks import check_materials
-    material_checks, blocked_items = check_materials(parsed, items, lambda name: _is_blocked(name, failed_records))
+    material_checks, blocked_items = check_materials(parsed, all_sources, lambda name: _is_blocked(name, failed_records))
+    if custom:
+        for check in material_checks:
+            for key in ("affected_items", "blocked_items"):
+                if key in check:
+                    check[key] = [token.split("@")[0] for token, deps in dependencies.items()
+                                  if any(source in check[key] for source in deps)]
+    for token,rule in custom.items():
+        if rule.steps:
+            missing = list(dict.fromkeys(n for k in dependencies[token] for n in blocked_items.get(k,[])))
+            if missing:
+                blocked_items[token] = missing
+    # Only the selected DCZ dependencies may block a configured check.
+    for token, rule in custom.items():
+        if rule.op != "configured" or not rule.id.startswith("DCZ-"):
+            continue
+        selected = {Path(x).stem for x in rule.params["materials"]}
+        blocked_items[token] = [x for x in blocked_items.get(rule.id, []) if x in selected]
+        if not blocked_items[token]:
+            del blocked_items[token]
+        for check in material_checks:
+            if check["material"] not in selected:
+                for key in ("affected_items","blocked_items"):
+                    check[key] = [x for x in check.get(key, []) if x != rule.id]
+    material_checks = [c for c in material_checks if c.get("affected_items",True)]
     material_by_name = {entry["material"]: entry for entry in material_checks}
     results: list[dict[str, object]] = []
 
     for index, item_id in enumerate(items, start=1):
-        item_name = audit_item_name(item_id)
+        token = item_id
+        source_id = sources_by_id[token]
+        rule = custom.get(token)
+        item_id = rule.id if rule else token
+        item_name = rule.name if rule else audit_item_name(item_id)
         if on_event:
             on_event(
                 {
@@ -235,8 +273,9 @@ def run_unit_audits(
         persisted_fields: dict[str, object] = {}
         rule_result: dict[str, object] = {}
         try:
-            if item_id in blocked_items:
-                names = blocked_items[item_id]
+            dependency = token if rule and (rule.steps or rule.op == "configured" and rule.id.startswith("DCZ-")) else source_id
+            if dependency in blocked_items:
+                names = blocked_items[dependency]
                 parse_failed = any(material_by_name[name]["status"] == "parse_failed" for name in names)
                 ambiguous = any(material_by_name[name]["status"] == "ambiguous" for name in names)
                 reason = "multiple_documents" if ambiguous else "blocked_by_parse_error" if parse_failed else "missing_document"
@@ -249,13 +288,19 @@ def run_unit_audits(
                 }
             else:
                 normalized = None
-            extractor_spec = get_extractor_spec(item_id)
             if normalized is None:
-                sources = select_input_documents(extractor_spec, parsed)
-                extractor_input: Path | tuple[Path, ...] = sources[0] if len(sources) == 1 else sources
-                with audit_artifact_scope(item_dir):
-                    fields = extractor_spec.extractor(extractor_input)
-                    rule_result = get_rule_spec(item_id).rule(fields)
+                if rule and rule.steps:
+                    fields,sources,images = flow_checks.collect(rule,parsed,item_dir,source_dir)
+                    rule_result = flow_checks.execute(rule,fields,images)
+                else:
+                    extractor_spec = get_extractor_spec(source_id)
+                    sources = select_input_documents(extractor_spec, parsed)
+                    extractor_input = sources[0] if len(sources) == 1 else sources
+                    with audit_artifact_scope(item_dir):
+                        fields = extractor_spec.extractor(extractor_input)
+                        rule_result = rule_center.evaluate(rule, fields) if rule else get_rule_spec(item_id).rule(fields)
+                if rule:
+                    rule_result["rule_version"] = token
                 persisted_fields = portable_artifact_fields(fields)
                 write_json(fields_file, persisted_fields, overwrite=True)
                 write_json(
@@ -309,6 +354,11 @@ def run_unit_audits(
         except Exception as error:
             normalized = _exception_result(item_id, "execution_error", error, parsed.parent)
 
+        normalized["audit_method"] = rule_center.audit_method(item_id, rule.op if rule else "native")
+        if rule:
+            normalized.update(item_name=item_name, rule_version=token)
+            if rule.steps:
+                normalized["checks"] = rule_result.get("steps", [])
         if normalized.get("reason_code") == "extraction_error":
             for check in material_checks:
                 if check["material"] in normalized["message"] and check["status"] == "available":
@@ -370,7 +420,7 @@ def run_unit_audits(
                 # AI metadata is an attachment only; fixed rule status/reason stay unchanged.
                 normalized["ai_narration"] = deepcopy(narration)
 
-        scope = audit_check_scope(item_id)
+        scope = audit_check_scope(item_id) if not rule or rule.op == "template" else None
         if scope:
             normalized["check_scope"] = scope
         results.append(normalized)

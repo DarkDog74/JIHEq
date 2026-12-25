@@ -3,6 +3,7 @@ from __future__ import annotations
 import ipaddress
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -44,11 +45,11 @@ def audit_bean_02(fields: Mapping[str, Any]) -> dict[str, Any]:
     missing = sorted(filing_set - external_asset_set)
     extra = sorted(external_asset_set - filing_set)
     issues = list(data_issues)
-    if missing:
+    if missing and "资产清单缺少备案IP" in option("directions", ["资产清单缺少备案IP"]):
         issues.append(
             f"资产清单外网资产IP缺少{len(missing)}个备案 IP（{_preview(missing)}）"
         )
-    if extra:
+    if extra and "资产清单多出IP" in option("directions", ["资产清单多出IP"]):
         issues.append(
             f"资产清单外网资产IP多出{len(extra)}个 IP（{_preview(extra)}）"
         )

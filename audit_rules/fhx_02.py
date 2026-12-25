@@ -4,6 +4,7 @@ import re
 from collections import Counter
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -17,7 +18,7 @@ def _normalize_answer(value: object) -> str:
 
 def _invalid_reason(answer: str) -> str | None:
     normalized = _normalize_answer(answer)
-    if normalized in _ALLOWED_ANSWERS:
+    if normalized in option("answers", _ALLOWED_ANSWERS):
         return None
     if not normalized:
         return "答案空白"

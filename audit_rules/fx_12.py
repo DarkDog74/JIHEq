@@ -3,6 +3,7 @@ from __future__ import annotations
 from itertools import product
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -89,7 +90,7 @@ def audit_fx_12(fields: Mapping[str, Any]) -> dict[str, Any]:
         for sources in product(*(sources_by_type[t] for t in _MATERIAL_TYPES))
         if len(set(sources)) == len(_MATERIAL_TYPES)
     ), None)
-    passed = not missing_types and readable_count >= 3 and separate_files is not None
+    passed = not missing_types and readable_count > 0 and (not option("separate", True) or (readable_count >= 3 and separate_files is not None))
     issues: list[str] = []
     if not passed:
         reasons = [

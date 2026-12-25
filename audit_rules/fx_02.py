@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -65,7 +66,7 @@ def audit_fx_02(fields: Mapping[str, Any]) -> dict[str, Any]:
     if interval_days != (current_date - previous_date).days:
         raise ValueError("时间间隔天数与两个检验结束日期不一致")
 
-    maximum_years = 2 if declared_level == 2 else 1
+    maximum_years = option("level2", 2) if declared_level == 2 else option("higher", 1)
     issues: list[str] = []
     if current_date < previous_date:
         issues.append("当前风险评估检验结束日期早于上一份风险评估报告")

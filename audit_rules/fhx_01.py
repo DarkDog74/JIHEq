@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -50,7 +51,7 @@ def audit_fhx_01(fields: Mapping[str, Any]) -> dict[str, Any]:
         issues.append(
             f"证明材料缺少{len(missing_in_proof)}个编号：{_preview(missing_in_proof)}"
         )
-    if extra_in_proof:
+    if extra_in_proof and option("extra", True):
         issues.append(
             f"证明材料多出{len(extra_in_proof)}个编号：{_preview(extra_in_proof)}"
         )

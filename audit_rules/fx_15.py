@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -56,14 +57,14 @@ def audit_fx_15(fields: Mapping[str, Any]) -> dict[str, Any]:
     if matched_methods != expected_matches:
         raise ValueError("命中的风险计算方法与方法检查不一致")
 
-    passed = bool(matched_methods)
+    passed = bool(set(matched_methods).intersection(option("methods", _METHODS)))
     display = "、".join(matched_methods) if matched_methods else "未命中"
     return {
         "item_id": "FX-15",
         "passed": passed,
         "matched_methods": matched_methods,
         "method_presence": presence,
-        "issues": [] if passed else ["风险计算方法章节未包含矩阵法或相乘法"],
+        "issues": [] if passed else ["风险计算方法章节未包含矩阵法或相乘法" if len(option("methods", _METHODS)) == 2 else "未命中选定的风险计算方法"],
         "message": (
             f"风险计算方法章节命中：{display}"
             if passed

@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -47,11 +48,13 @@ def audit_fx_08(fields: Mapping[str, Any]) -> dict[str, Any]:
             raise ValueError("赋值记录判定字段格式无效")
         if complete != (not missing):
             raise ValueError("赋值记录完整性与缺失字段不一致")
+        ignored = set(_REQUIRED_COLUMNS) - set(option("columns", _REQUIRED_COLUMNS))
+        missing = [x for x in missing if x not in ignored]
         if missing:
-            incomplete.append(item)
+            incomplete.append({**item, "缺少赋值":missing})
             problem_counts.update(str(column) for column in missing)
 
-    missing_columns = [column for column in _REQUIRED_COLUMNS if not presence[column]]
+    missing_columns = [column for column in option("columns", _REQUIRED_COLUMNS) if not presence[column]]
     issues: list[str] = []
     if missing_columns:
         issues.append(f"目标表缺少列：{'、'.join(missing_columns)}")

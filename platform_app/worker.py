@@ -408,6 +408,7 @@ def run_job(job_id: str, database_path: Path) -> int:
     audit_summary = run_unit_audits(
         parsed_dir,
         audits_dir,
+        source_dir=source,
         on_event=emit,
         item_ids=json.loads(job["audit_item_ids"]) if job.get("audit_item_ids") else None,
     )

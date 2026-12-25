@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -22,6 +23,8 @@ def audit_zic_02(fields: Mapping[str, Any]) -> dict[str, Any]:
         asset_type = str(item.get("资产类型") or "").strip()
         if not isinstance(row, int):
             raise ValueError(f"非标准资产类型第{index}项缺少资产清单行号")
+        if asset_type and asset_type in option("exempt","").splitlines():
+            continue
         shown_type = asset_type or "（空）"
         issues.append(f"资产清单第{row}行资产类型“{shown_type}”不在资产类型划分标准表中")
 
@@ -30,7 +33,7 @@ def audit_zic_02(fields: Mapping[str, Any]) -> dict[str, Any]:
         "item_id": "ZIC-02",
         "passed": passed,
         "checked_rows": row_count,
-        "invalid_asset_type_count": len(invalid_types),
+        "invalid_asset_type_count": len(issues),
         "issues": issues,
         "message": (
             f"资产类型行数={row_count}，全部类型均在资产类型划分标准表中"

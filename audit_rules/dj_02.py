@@ -5,6 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Mapping
 from core.grading_reference import load_reference
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -108,7 +109,8 @@ def audit_dj_02(fields: Mapping[str, Any]) -> dict[str, Any]:
         k_matches = rounded_declared_k == calculated_k
         level_matches = fields["声明安全等级"] == calculated_level
 
-    passed = fields_valid and k_matches and level_matches
+    checks = option("compare", ["k值", "安全等级"])
+    passed = fields_valid and ("k值" not in checks or k_matches) and ("安全等级" not in checks or level_matches)
     issues: list[str] = []
     if missing:
         issues.append("缺少字段：" + "、".join(missing))
@@ -116,11 +118,11 @@ def audit_dj_02(fields: Mapping[str, Any]) -> dict[str, Any]:
         issues.append("字段值无效：" + "、".join(invalid))
     if weight_values_valid and not weights_valid:
         issues.append(f"权重之和应为1，实际为{weight_sum}")
-    if fields_valid and not k_matches:
+    if fields_valid and "k值" in checks and not k_matches:
         issues.append(
             f"公式计算k值为{calculated_k}，报告声明k值为{fields['声明k值']}"
         )
-    if fields_valid and not level_matches:
+    if fields_valid and "安全等级" in checks and not level_matches:
         issues.append(
             f"公式计算结果为第{calculated_level}级，报告声明为第{fields['声明安全等级']}级"
         )

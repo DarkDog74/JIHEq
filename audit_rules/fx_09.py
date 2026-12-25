@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -46,7 +47,7 @@ def audit_fx_09(fields: Mapping[str, Any]) -> dict[str, Any]:
             raise ValueError(f"列“{expected}”证据行号无效")
         presence[expected] = exists
 
-    missing = [column for column in _REQUIRED_COLUMNS if not presence[column]]
+    missing = [column for column in option("columns", _REQUIRED_COLUMNS) if not presence[column]]
     passed = not missing
     return {
         "item_id": "FX-09",

@@ -51,7 +51,7 @@ def build():
     source = (ROOT/"windows/Launcher.cs").read_text(encoding="utf-8")
     (WORK/"Launcher.cs").write_text(source.replace("__BUILD__",version), encoding="utf-8-sig")
     subprocess.run([COMPILER, "/nologo", "/platform:x64", "/target:exe", "/optimize+",
-                    "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll",
+                    "/r:System.Windows.Forms.dll", "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll",
                     "/resource:runtime.zip,runtime.zip", "/out:JIHEq.exe", "Launcher.cs"],cwd=WORK,check=True)
     import shutil
     shutil.copyfile(WORK/"JIHEq.exe",DEST)

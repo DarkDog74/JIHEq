@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -40,7 +41,7 @@ def audit_fhx_04(fields: Mapping[str, Any]) -> dict[str, Any]:
             raise ValueError(f"答案说明为空项第{index}项格式无效")
 
     blank_count = len(blank_items)
-    passed = blank_count == 0 or proof_exists
+    passed = blank_count <= option("blanks", 0) or proof_exists
     if not blank_count:
         message = "答案说明均非空，无需检查证明材料"
     elif proof_exists:

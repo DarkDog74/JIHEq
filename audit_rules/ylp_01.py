@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -34,10 +35,12 @@ def audit_ylp_01(fields: Mapping[str, Any]) -> dict[str, Any]:
         ):
             raise ValueError(f"演练计划记录第{index}项字段无效")
 
-        if check_count > 0:
+        if check_count >= option("events", 1):
             checked_count += 1
             continue
         issue = f"演练计划第{row_number}行（{system}）未勾选任何演练事件"
+        if check_count:
+            issue = f"演练计划第{row_number}行（{system}）仅勾选{check_count}个事件"
         issues.append(issue)
         unchecked_rows.append(
             {

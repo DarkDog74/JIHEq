@@ -6,6 +6,7 @@ import unicodedata
 from collections import Counter
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -18,7 +19,7 @@ def _normalize(value: Any, *, is_ip: bool = False) -> str:
     candidate = re.sub(r"\s+", "", candidate) if is_ip else re.sub(r"\s+", " ", candidate)
     candidate = candidate.strip()
     if not is_ip:
-        return candidate
+        return candidate.casefold() if option("ignore_case", False) else candidate
     candidate = candidate.casefold()
     try:
         return str(ipaddress.ip_address(candidate)).casefold()

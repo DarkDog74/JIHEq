@@ -11,6 +11,7 @@ from .model_support import (
     resolve_staged_image,
     topology_is_clear,
 )
+from .registry import option
 from .registry import register_rule
 from .topology_support import (
     TopologyRecognitionError,
@@ -133,7 +134,7 @@ def audit_fx_06(fields: Mapping[str, Any]) -> dict[str, Any]:
 
     detail["模型识别IP"] = ips
     extra_ips = [ip for ip in ips if ip not in asset_ips]
-    if extra_ips:
+    if len(extra_ips) > option("extra", 0):
         return failed_result(
             "FX-06",
             ["拓扑图中不在资产清单的 IP：" + "、".join(extra_ips)],

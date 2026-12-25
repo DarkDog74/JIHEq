@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -33,7 +34,7 @@ def audit_dj_04(fields: Mapping[str, Any]) -> dict[str, Any]:
         values = {field: row.get(field) for field in _REQUIRED_ROW_FIELDS}
         if not any(_is_filled(value) for value in values.values()):
             continue
-        missing = [field for field, value in values.items() if not _is_filled(value)]
+        missing = [field for field, value in values.items() if field in option("columns", _REQUIRED_ROW_FIELDS) and not _is_filled(value)]
         if missing:
             violations.append(
                 {

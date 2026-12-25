@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -123,6 +124,8 @@ def _match_filing_type(
     if assessment == filing:
         return True, "值一致"
 
+    if not option("ancestor", True):
+        return False, None
     filing_candidates = _resolve_catalog_types(filing_type, standard_types, aliases)
     for candidate in filing_candidates:
         if assessment == candidate:

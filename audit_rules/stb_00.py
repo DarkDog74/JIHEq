@@ -78,7 +78,8 @@ def audit_stb_00(fields: Mapping[str, Any]) -> dict[str, Any]:
         body_text = body[:20000] + ("…（正文过长已截断）" if len(body) > 20000 else "")
     else:
         body_text = "（报告内容为图片，见随附图片）"
-    prompt = _PROMPT_TEMPLATE.format(body=body_text)
+    from .registry import prompt_override
+    prompt = (prompt_override.get() or _PROMPT_TEMPLATE).format(body=body_text)
     reply = None
     try:
         if image_paths:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -48,16 +49,17 @@ def audit_dj_05(fields: Mapping[str, Any]) -> dict[str, Any]:
         issues.append("缺少字段：" + "、".join(missing))
     if invalid:
         issues.append("字段格式无效：" + "、".join(invalid))
-    if comparable and not version_matches:
+    checks = option("compare", ["版本", "年月"])
+    if comparable and "版本" in checks and not version_matches:
         issues.append(
             f"封面版本为{values['封面版本']}，最新修订版本为{values['最新修订版本']}"
         )
-    if comparable and not month_matches:
+    if comparable and "年月" in checks and not month_matches:
         issues.append(
             f"封面日期为{values['封面日期']}，最新修订日期为{values['最新修订日期']}"
         )
 
-    passed = comparable and version_matches and month_matches
+    passed = comparable and ("版本" not in checks or version_matches) and ("年月" not in checks or month_matches)
     return {
         "item_id": "DJ-05",
         "passed": passed,

@@ -117,7 +117,8 @@ def audit_stb_04(fields: Mapping[str, Any]) -> dict[str, Any]:
             "STB-04", [str(error)], "三同步报告图片路径已失效，无法核验印章", review_required=True
         )
 
-    prompt = _PROMPT_TEMPLATE.format(count=len(image_paths))
+    from .registry import prompt_override
+    prompt = (prompt_override.get() or _PROMPT_TEMPLATE).format(count=len(image_paths))
     with tempfile.TemporaryDirectory(prefix="stb04-stamp-detail-") as directory:
         detail_paths = _create_stamp_detail_images(image_paths, Path(directory))
         model_images = image_paths + detail_paths

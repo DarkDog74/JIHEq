@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .audit_service import normalize_audit_summary, paired_item_ids, available_item_ids
-from . import audit_config
+from . import audit_config, rule_center, dsh_agent
 from core.audit_catalog import audit_item_name, audit_group_name
 from .result_analysis import advise, enrich, report_advice
 from .config import PROJECT_ROOT, UPLOAD_ROOT, ai_config_status
@@ -165,7 +165,7 @@ def _system_or_404(system_id: str) -> dict[str, object]:
 
 @app.get("/api/health")
 def health() -> dict[str, object]:
-    return {"ok": True, "audit_item_count": len(paired_item_ids())}
+    return {"ok": True, "audit_item_count": len(paired_item_ids()) + len(rule_center.active_ids())}
 
 
 class AuditConfigRequest(BaseModel):
@@ -177,8 +177,76 @@ def _audit_config_view() -> dict:
     available = available_item_ids()
     config = audit_config.read_config(available)
     disabled = set(config["disabled_ids"])
+    published = {key:entry["versions"][-1]["op"] for key,entry in rule_center.read().items()
+                 if entry["versions"]}
     return {**config, "enabled_count": len(available) - len(disabled), "total_count": len(available),
-            "items": [{"id": x, "name": audit_item_name(x), "group": audit_group_name(x), "enabled": x not in disabled} for x in available]}
+            "items": [{"id": x, "name": audit_item_name(x), "group": audit_group_name(x), "method": rule_center.audit_method(x, published.get(x,"native")), "fields": rule_center.get_rule_spec(x).required_fields, "enabled": x not in disabled} for x in available]}
+
+
+@app.post("/api/rules/assistant")
+def assist_rule(request: dsh_agent.Ask, user: dict = Depends(current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(403, "仅管理员可使用稽核项助手")
+    try:
+        return dsh_agent.propose(request, available_item_ids())
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(502, str(error)) from error
+
+
+@app.get("/api/rules")
+def list_custom_rules(user: dict = Depends(current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(403, "仅管理员可管理稽核项")
+    return rule_center.read()
+
+
+@app.get("/api/rules/builtin/{key}")
+def builtin_settings(key: str, user: dict = Depends(current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(403, "仅管理员可管理稽核项")
+    if key not in available_item_ids():
+        raise HTTPException(404, "未知稽核项")
+    return rule_center.settings(key)
+
+
+@app.post("/api/rules/document-test")
+async def test_rule_documents(request: Request, user: dict = Depends(current_user)):
+    from starlette.concurrency import run_in_threadpool
+    from starlette.datastructures import UploadFile
+    from .document_trial import run_trial, LIMIT
+
+    if user["role"] != "admin":
+        raise HTTPException(403, "仅管理员可测试稽核项")
+    size = request.headers.get("content-length", "")
+    if not size.isdecimal() or int(size) > LIMIT + 1024 * 1024:
+        raise HTTPException(413, "上传材料总计不能超过 50 MB")
+    async with request.form(max_files=12, max_fields=1) as data:
+        files = data.getlist("files")
+        if not files or not all(isinstance(f, UploadFile) for f in files):
+            raise HTTPException(422, "请上传测试材料")
+        try:
+            rule = rule_center.Rule.model_validate_json(data.get("rule", ""))
+        except ValueError:
+            raise HTTPException(422, "请检查当前稽核项配置")
+        try:
+            rule_center.validate(rule, available_item_ids())
+            return await run_in_threadpool(run_trial, rule, files)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+
+@app.post("/api/rules")
+def edit_custom_rule(request: rule_center.Change, user: dict = Depends(current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(403, "仅管理员可管理稽核项")
+    try:
+        return rule_center.change(request, user["username"], available_item_ids())
+    except audit_config.ConfigConflict as error:
+        raise HTTPException(409, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
 
 
 @app.get("/api/audit-config")
@@ -580,7 +648,7 @@ def audit_detail(system_id: str, item_id: str) -> dict[str, object]:
 def _audit_detail(system: dict[str, object], item_id: str) -> dict[str, object]:
     _, summary = _load_summary(system)
     normalized = item_id.strip().upper().replace("_", "-")
-    if normalized not in available_item_ids():
+    if not normalized.startswith("USR-") and normalized not in available_item_ids():
         raise HTTPException(status_code=404, detail="稽核项不存在")
     items = summary.get("audit", {}).get("items", [])
     record = next((item for item in items if item.get("item_id") == normalized), None)

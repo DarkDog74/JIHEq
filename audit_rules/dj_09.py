@@ -6,6 +6,7 @@ from typing import Any, Mapping
 
 from extractors.dj_09 import ASSET_FIELDS
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -114,17 +115,18 @@ def audit_dj_09(fields: Mapping[str, Any]) -> dict[str, Any]:
             empty = [field for field in ASSET_FIELDS if not row[field]]
             if empty:
                 issues.append(f"{label}第{index}条资产必填字段为空：{'、'.join(empty)}")
-    if mismatches:
+    directions = option("directions", ["字段差异","报告缺少记录","报告多出记录"])
+    if mismatches and "字段差异" in directions:
         issues.append(
             f"{len(mismatches)}条资产的字段不一致"
             f"（IP：{_ip_preview(mismatches)}）"
         )
-    if missing:
+    if missing and "报告缺少记录" in directions:
         issues.append(
             f"定级报告缺少{len(missing)}条资产"
             f"（IP：{_ip_preview(missing)}）"
         )
-    if extra:
+    if extra and "报告多出记录" in directions:
         issues.append(
             f"定级报告多出{len(extra)}条资产"
             f"（IP：{_ip_preview(extra)}）"

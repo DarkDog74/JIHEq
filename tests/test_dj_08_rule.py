@@ -96,14 +96,14 @@ class DJ08RuleTests(unittest.TestCase):
         """文件名含 [ ] 的 staged 图片应按相对路径精确回溯，不被当作通配符。"""
         with tempfile.TemporaryDirectory() as tmp:
             output_root = Path(tmp)
-            image = output_root / "系统A" / "audits" / "定级报告" / "图[1]*.png"
+            image = output_root / "系统A" / "audits" / "定级报告" / "图[1].png"
             image.parent.mkdir(parents=True)
             image.write_bytes(b"png")
-            decoy = output_root / "系统A" / "audits" / "定级报告" / "图1*.png"
+            decoy = output_root / "系统A" / "audits" / "定级报告" / "图1.png"
             decoy.write_bytes(b"png")
             entry = {
-                "路径": "/staging/已失效/图[1]*.png",
-                "相对路径": "audits/定级报告/图[1]*.png",
+                "路径": "/staging/已失效/图[1].png",
+                "相对路径": "audits/定级报告/图[1].png",
             }
             with patch.object(config_mod, "OUTPUT_ROOT", output_root):
                 resolved = resolve_staged_image(entry)

@@ -54,7 +54,8 @@ def audit_fx_11(fields: Mapping[str, Any]) -> dict[str, Any]:
     covered: dict[str, str] = {}
 
     model_payload: dict[str, Any] = {}
-    prompt = _PROMPT_TEMPLATE.format(section=section)
+    from .registry import prompt_override
+    prompt = (prompt_override.get() or _PROMPT_TEMPLATE).format(section=section)
     reply = None
     try:
         reply = _chat(prompt, max_tokens=1024)

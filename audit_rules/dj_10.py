@@ -151,7 +151,8 @@ def audit_dj_10(fields: Mapping[str, Any]) -> dict[str, Any]:
             review_required=True, reason_code="reference_unavailable",
         )
 
-    prompt = _PROMPT_TEMPLATE.format(
+    from .registry import prompt_override
+    prompt = (prompt_override.get() or _PROMPT_TEMPLATE).format(
         overview=overview[:20000],
         catalog_tree=catalog_tree,
     )

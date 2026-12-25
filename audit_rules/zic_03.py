@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 from extractors.zic_03 import _optional_header
 
@@ -19,6 +20,12 @@ def audit_zic_03(fields: Mapping[str, Any]) -> dict[str, Any]:
     missing_columns = fields.get("缺失必填列", [])
     if not isinstance(missing_columns, list):
         raise ValueError("缺失必填列必须是数组")
+    columns = option("columns", None)
+    if columns:
+        from extractors.zic_03 import REQUIRED_FIELDS
+        ignored = set(REQUIRED_FIELDS) - set(columns)
+        missing_columns = [{**table,"缺失字段":[x for x in table["缺失字段"] if x not in ignored]}
+                           for table in missing_columns if any(x not in ignored for x in table["缺失字段"])]
     for table in missing_columns:
         if not isinstance(table, Mapping) or not isinstance(table.get("缺失字段"), list) or not table["缺失字段"]:
             raise ValueError("缺失必填列格式无效")
@@ -31,7 +38,7 @@ def audit_zic_03(fields: Mapping[str, Any]) -> dict[str, Any]:
         missing_fields = item.get("缺失字段")
         if not isinstance(row, int) or not isinstance(missing_fields, list) or not missing_fields:
             raise ValueError(f"不完整资产记录第{index}项字段不完整")
-        field_names = [str(field).strip() for field in missing_fields if not _optional_header(str(field))]
+        field_names = [str(field).strip() for field in missing_fields if not _optional_header(str(field)) and (not columns or str(field).strip() not in ignored)]
         if not field_names:
             continue
         if any(not field for field in field_names):

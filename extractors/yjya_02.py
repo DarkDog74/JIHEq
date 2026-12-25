@@ -11,10 +11,12 @@ from .registry import register_extractor
 
 
 def extract_yjya_02_data(markdown: str) -> dict[str, Any]:
-    evidence = find_body_markdown_heading(markdown, "安全事件定级")
+    headings = find_body_markdown_heading(markdown, "")
+    evidence = [row for row in headings if "安全事件定级" in row["标题"]]
     return {
         "安全事件定级正文标题存在": bool(evidence),
         "安全事件定级标题证据": evidence,
+        "正文标题列表": headings,
         "匹配范围": "正文Markdown标题，已排除目录，不限制章节号",
     }
 

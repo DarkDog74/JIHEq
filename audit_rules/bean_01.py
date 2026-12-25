@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -53,6 +54,8 @@ def audit_bean_01(fields: Mapping[str, Any]) -> dict[str, Any]:
             if "原始值" in item:
                 raw_value = str(item.get("原始值") or "").strip()
                 raw_suffix = f"（原值：{raw_value or '空'}）"
+            if path in option("exempt", "").splitlines():
+                continue
             missing_issues.append(f"{path}：{reason}{raw_suffix}")
 
     if (

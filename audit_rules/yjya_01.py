@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -36,6 +37,11 @@ def audit_yjya_01(fields: Mapping[str, Any]) -> dict[str, Any]:
 
     plan_only = sorted(plan_values - report_values)
     report_only = sorted(report_values - plan_values)
+    directions = option("directions", ["仅预案有", "仅报告有"])
+    if "仅预案有" not in directions:
+        plan_only = []
+    if "仅报告有" not in directions:
+        report_only = []
     passed = not plan_only and not report_only
     issues: list[str] = []
     if plan_only:

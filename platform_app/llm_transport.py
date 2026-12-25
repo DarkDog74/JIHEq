@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+from contextvars import ContextVar
 import os
 import sys
 import time
@@ -36,7 +37,12 @@ def _mask(value: str) -> str:
     return f"{text[:4]}••••{text[-4:]}"
 
 
+private_call = ContextVar("private_llm_call",default=False)
+
+
 def _emit(message: str) -> None:
+    if private_call.get():
+        return
     # 走 stderr：容器里 docker logs 一样能看到，且不会混进业务输出
     print(f"{_LOG_PREFIX} {message}", file=sys.stderr, flush=True)
 

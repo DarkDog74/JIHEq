@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -43,7 +44,9 @@ def audit_dcz_04(fields: Mapping[str, Any]) -> dict[str, Any]:
     if missing_materials != expected_missing:
         raise ValueError("缺失材料与材料存在性不一致")
 
-    required_count = len(_REQUIRED_MATERIALS)
+    required = option("materials", [v for _, v in _REQUIRED_MATERIALS])
+    expected_missing = [v for v in expected_missing if v in required]
+    required_count = len(required)
     missing_count = len(expected_missing)
     present_count = required_count - missing_count
     passed = missing_count == 0

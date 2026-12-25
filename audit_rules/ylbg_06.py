@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -32,7 +33,7 @@ def audit_ylbg_06(fields: Mapping[str, Any]) -> dict[str, Any]:
         - revision_month_number
     )
 
-    if 0 <= delta_months <= 1:
+    if 0 <= delta_months <= option("months", 1):
         passed = True
         reason_code = "passed"
         issues: list[str] = []
@@ -45,7 +46,7 @@ def audit_ylbg_06(fields: Mapping[str, Any]) -> dict[str, Any]:
     else:
         passed = False
         reason_code = "business_rule_failed"
-        issues = [f"演练月份距最新修订月份{delta_months}个月，超过次月范围"]
+        issues = [f"演练月份距最新修订月份{delta_months}个月，超过次月范围" if option("months", 1)==1 else f"演练延迟{delta_months}个月，超过允许期限"]
         message = issues[0]
 
     return {

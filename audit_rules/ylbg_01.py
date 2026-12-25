@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .registry import option
 from .registry import register_rule
 
 
@@ -18,7 +19,7 @@ def audit_ylbg_01(fields: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(report_exists, bool):
         raise ValueError("应急演练报告存在格式无效")
 
-    if level == 1:
+    if level < option("level", 2):
         return {
             "item_id": "YLBG-01",
             "passed": True,
@@ -27,7 +28,7 @@ def audit_ylbg_01(fields: Mapping[str, Any]) -> dict[str, Any]:
             "declared_level": level,
             "report_exists": report_exists,
             "issues": [],
-            "message": "声明安全等级为第1级，本项不适用",
+            "message": f"声明安全等级为第{level}级，本项不适用",
         }
 
     issues = [] if report_exists else [f"第{level}级系统缺少应急演练报告.md"]

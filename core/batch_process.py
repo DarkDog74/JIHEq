@@ -107,7 +107,7 @@ def run_batch(
         relative_unit = unit_dir.relative_to(dataset_dir)
         run_record: JsonObject = {
             "item_id": normalized_item_id,
-            "unit": str(relative_unit),
+            "unit": relative_unit.as_posix(),
             "unit_directory": str(unit_dir),
         }
         try:
@@ -134,7 +134,7 @@ def run_batch(
             audit_output = unit_output_dir / "稽核结果.json"
             audit_result: JsonObject = {
                 "item_id": normalized_item_id,
-                "unit": str(relative_unit),
+                "unit": relative_unit.as_posix(),
                 "source_document": serialized_sources,
                 "passed": bool(rule_result.get("passed")),
                 "classification": classification,
