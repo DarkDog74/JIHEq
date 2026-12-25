@@ -184,6 +184,9 @@ function applySuggestion(rule:Rule,example?:Record<string,unknown>){
 const uploads=ref<File[]>([])
 const uploadKey=ref(0)
 const trialResult=ref('')
+type Preview={name:string;text:string;count:number;tables:number;sections:{title:string;start:number;end:number}[];images:{id:string;section:string;line:number;thumbnail:string}[]}
+const preview=ref<Preview>()
+watch([uploads,()=>form.value.id,()=>form.value.steps?.[0]?.document],()=>preview.value=undefined)
 const materialHints=computed(()=>Array.from(new Set([...documents.value,...(form.value.steps?.filter(s=>s.tool==='document').map(s=>[s.document,s.chapter].filter(Boolean).join(' · '))||[]),...(form.value.steps?.filter(s=>s.tool==='vision').map(s=>'应急演练报告.docx · '+(s.chapter||'演练过程至文末'))||[]),...(props.builtin?meta.value.materials??[]:[])])))
 function pickFiles(event:Event){
   uploads.value=Array.from((event.target as HTMLInputElement).files||[])
@@ -223,23 +226,24 @@ function formatTrial(data:Parameters<typeof status>[0] & {steps?:TrialStep[];bas
   ].filter(Boolean).join('\n'))
   return [summary+(count?' · 定位到 '+count+' 张图片':''),...details].join('\n\n')
 }
-async function uploadTrial(){
+async function uploadTrial(inspect=false){
   if(uploads.value.length>12 || uploads.value.reduce((n,f)=>n+f.size,0)>50*1024*1024){
     trialResult.value='最多选择 12 份材料，总计不超过 50 MB'
     return
   }
   const body=new FormData()
-  body.append('rule',JSON.stringify(form.value))
+  body.append('rule',JSON.stringify(inspect?{...form.value,name:form.value.name||'材料预览'}:form.value))
   for(const file of uploads.value)body.append('files',file)
   busy.value=true
   notice.value=''
-  trialResult.value='正在解析材料并执行当前稽核项，请稍候…'
+  trialResult.value=inspect?'正在生成材料预览…':'正在解析材料并执行当前稽核项，请稍候…'
   try{
-    const response=await fetch(import.meta.env.BASE_URL+'api/rules/document-test',{
+    const response=await fetch(import.meta.env.BASE_URL+'api/rules/document-test'+(inspect?'?preview=true':''),{
       method:'POST',body,headers:{'X-CSRF-Token':props.csrfToken}})
     if(response.status===401)emit('unauthorized')
     const data=await response.json()
     if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'请检查稽核项与材料')
+    if(inspect){preview.value=data;trialResult.value='';return}
     trialResult.value=formatTrial(data)
   }catch(e){
     trialResult.value=e instanceof Error?e.message:'测试失败，请检查服务连接'
@@ -435,6 +439,14 @@ onMounted(()=>send())
               <label>检查章节（可选）<input v-model.trim="step.chapter" maxlength="100" placeholder="填正文标题，留空检查全文"></label>
             </div>
             <label><input type="checkbox" v-model="step.pictures"> 逐张核对嵌入图片与正文</label>
+            <small>检查章节限定目标图片。未指定时会核对全文图片。</small>
+            <label>辅助证据范围<select v-model="step.evidence_scope">
+              <option value="full">参考全文文字</option><option value="target">仅重点范围文字</option><option value="chapter">另选辅助章节</option>
+            </select></label>
+            <template v-if="step.evidence_scope && step.evidence_scope!=='target'">
+              <label><input type="checkbox" v-model="step.evidence_images"> 附带辅助章节图片（最多 6 张，仅供参考）</label>
+              <label v-if="step.evidence_scope==='chapter'||step.evidence_images">辅助章节标题<input v-model.trim="step.evidence_chapter" maxlength="100"></label>
+            </template>
             <label>关联关键词（可选）<input v-model.trim="step.references" maxlength="300" placeholder="从全文补充相关信息，多个关键词用逗号分隔"></label>
             <small>每个关键词都需要在正文中出现。匹配行将与检查范围一起提供给模型。</small>
             <label>稽核要求<textarea rows="6" maxlength="3000" v-model="step.value" placeholder="说明要核对的内容、判断依据、例外情况，以及哪些情形需要人工复核。"></textarea></label>
@@ -485,7 +497,20 @@ onMounted(()=>send())
         <input :key="uploadKey" type="file" multiple aria-label="选择测试文档" accept=".doc,.docx,.wps,.xls,.xlsx,.pdf,.txt,.md" @change="pickFiles">
         <ul><li v-for="(file,i) in uploads" :key="i">{{file.name}} · {{Math.ceil(file.size/1024)}} KB</li></ul>
         <p>仅运行当前编辑的稽核项，不发布、不创建正式任务。涉及模型的检查会向已配置的模型发送相关内容。</p>
-        <button class="primary" :disabled="!uploads.length || busy" @click="uploadTrial">开始单项稽核</button>
+        <button v-if="direct" :disabled="!uploads.length || busy" @click="uploadTrial(true)">预览解析结果</button>
+        <section v-if="direct && preview && form.steps?.[0]" class="preview">
+          <strong>{{preview.name}} · {{preview.sections.length}} 个标题 · {{preview.tables}} 个表格块 · {{preview.count}} 张图片</strong>
+          <p>预览不调用模型。可点击标题指定重点检查章节。</p>
+          <button v-for="sec in preview.sections" :key="sec.start" @click="form.steps[0].chapter=sec.title">{{sec.title}}（{{sec.start}}–{{sec.end}} 行）</button>
+          <details><summary>查看完整正文与图片位置</summary><pre>{{preview.text}}</pre></details>
+          <div class="thumbs"><figure v-for="pic in preview.images" :key="pic.id">
+            <img v-if="pic.thumbnail" :src="'data:image/jpeg;base64,'+pic.thumbnail" :alt="pic.id">
+            <span v-else>图片不可读</span>
+            <figcaption>{{pic.id}} · 第 {{pic.line}} 行 · {{pic.section||'未分章'}}</figcaption>
+          </figure></div>
+          <small v-if="preview.count>60">仅显示前 60 张缩略图</small>
+        </section>
+        <button class="primary" :disabled="!uploads.length || busy" @click="uploadTrial()">开始单项稽核</button>
         <p v-if="trialResult" role="status">{{trialResult}}</p>
       </section>
       <p v-if="hasMaterial">请使用实际材料试跑。未匹配到唯一材料或指定章节时会提示复核。</p>
@@ -515,6 +540,10 @@ onMounted(()=>send())
 </section>
 </template>
 <style scoped>
+.preview{background:white;padding:16px;margin:12px 0;border-radius:10px}
+.preview pre{max-height:360px;overflow:auto;white-space:pre-wrap}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;max-height:460px;overflow:auto}
+.thumbs figure{margin:0}.thumbs img{max-width:100%}.thumbs figcaption{font-size:12px}
 .panes{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0;padding:6px;background:#eff4fa;border-radius:10px}
 .panes button{background:none;border-color:transparent;flex:1;white-space:nowrap}
 .panes button[aria-pressed=true]{background:white;border-color:#cddfec;color:#12538d;font-weight:700}

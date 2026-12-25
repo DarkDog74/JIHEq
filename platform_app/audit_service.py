@@ -214,6 +214,8 @@ def run_unit_audits(
     custom = rule_center.resolve(items)
     sources_by_id = {x: custom[x].source if x in custom else x for x in items}
     from . import flow_checks
+    from .material_review import MaterialIndex
+    material_index=MaterialIndex(output/"materials")
     dependencies = {token:flow_checks.sources(custom[token].steps) if token in custom and custom[token].steps else [source]
                     for token,source in sources_by_id.items()}
     all_sources = list(dict.fromkeys(k for keys in dependencies.values() for k in keys))
@@ -290,7 +292,7 @@ def run_unit_audits(
                 normalized = None
             if normalized is None:
                 if rule and rule.steps:
-                    fields,sources,images = flow_checks.collect(rule,parsed,item_dir,source_dir)
+                    fields,sources,images = flow_checks.collect(rule,parsed,item_dir,source_dir,material_index)
                     rule_result = flow_checks.execute(rule,fields,images)
                 else:
                     extractor_spec = get_extractor_spec(source_id)

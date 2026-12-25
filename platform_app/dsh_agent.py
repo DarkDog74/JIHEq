@@ -134,7 +134,7 @@ document 是本系统内的文件名或关键词，不得含路径。chapter 留
         prompt = """你是定级备案稽核项编辑助手。仅根据下方 JSON 的 request、history 和 current 或 previous 起草单系统材料稽核项。
 不要调用任何工具、执行命令或读写文件。仅输出 JSON，不要解释格式或声称已保存。材料或要求不明确时返回 {"reply":"澄清问题","rule":null}。
 完整输出格式 {"reply":"简短中文说明","rule":{"op":"model_flow","name":"稽核项名称","steps":[{"tool":"document","source":"DOC","document":"材料文件名或关键词","chapter":"章节名","pictures":false,"references":"关联关键词","value":"详细判定要求及例外情况"}]}}。
-章节可留空，表示全文。照片或截图逐图检查时 pictures 为 true。references 是用于从全文补充信息的原文关键词，以逗号分隔，不需要时留空。
+章节可留空，表示全文。chapter 仅定位重点检查对象；evidence_scope 默认为 full 参考全文，target 仅参考目标范围，chapter 指定辅助章节 evidence_chapter，辅助章节需要日志截图时 evidence_images 为 true。照片或截图逐图检查时 pictures 为 true。references 是用于从全文补充信息的原文关键词，以逗号分隔，不需要时留空。
 不生成路径、代码、模拟数据、内置编号。用户要求组合其他工具时提示切换到组合条件。"""
     raw = invoke(prompt + json.dumps(data, ensure_ascii=False))
     try:

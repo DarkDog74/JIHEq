@@ -212,7 +212,7 @@ def builtin_settings(key: str, user: dict = Depends(current_user)):
 
 
 @app.post("/api/rules/document-test")
-async def test_rule_documents(request: Request, user: dict = Depends(current_user)):
+async def test_rule_documents(request: Request, preview: bool = False, user: dict = Depends(current_user)):
     from starlette.concurrency import run_in_threadpool
     from starlette.datastructures import UploadFile
     from .document_trial import run_trial, LIMIT
@@ -231,8 +231,9 @@ async def test_rule_documents(request: Request, user: dict = Depends(current_use
         except ValueError:
             raise HTTPException(422, "请检查当前稽核项配置")
         try:
-            rule_center.validate(rule, available_item_ids())
-            return await run_in_threadpool(run_trial, rule, files)
+            if not preview:
+                rule_center.validate(rule, available_item_ids())
+            return await run_in_threadpool(run_trial, rule, files, preview)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 

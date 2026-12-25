@@ -33,6 +33,16 @@ class AuditConfigTests(unittest.TestCase):
         self.assertEqual(r.status_code,200)
         self.client.headers['X-CSRF-Token']=r.json()['csrf_token']
 
+    def test_preview_without_model(self):
+        step=dict(tool="document",source="DOC",document="验收记录")
+        rule=dict(id="USR-TEST",source="",name="材料预览",steps=[step],op="model_flow")
+        with patch("core.model_client.chat") as chat:
+            res=self.client.post("/api/rules/document-test?preview=true",data={"rule":json.dumps(rule)},
+                                 files={"files":("验收记录.md","# 结果\n正常".encode())})
+            self.assertEqual(res.status_code,200,res.text)
+            self.assertEqual(res.json()["sections"][0]["title"],"结果")
+            chat.assert_not_called()
+
     def test_document_trial(self):
         from io import BytesIO
         from docx import Document

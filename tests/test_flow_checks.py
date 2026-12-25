@@ -172,6 +172,49 @@ class FlowTests(unittest.TestCase):
             self.assertIn("Check: A",context)
             self.assertNotIn("Other",context)
 
+    def test_shared_index_and_separate_evidence(self):
+        from platform_app.material_review import MaterialIndex, prepare
+        from docx import Document
+        from PIL import Image
+        from io import BytesIO
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            doc=Document()
+            for title,color in [("一、操作日志","red"),("二、现场","green"),("三、总结","blue")]:
+                doc.add_heading(title,1)
+                doc.add_paragraph(title+"正文")
+                blob=BytesIO()
+                Image.new("RGB",(32,32),color).save(blob,"PNG")
+                doc.add_picture(blob)
+            doc.add_table(rows=1,cols=1).cell(0,0).text="备注"
+            path=root/"检查报告.docx"
+            doc.save(path)
+            index=MaterialIndex(root/"artifacts")
+            rule=self.make(dict(tool="document",source="DOC",document="检查报告",chapter="现场",
+                evidence_scope="chapter",evidence_chapter="操作日志",evidence_images=True,pictures=True,value="核对"))
+            with patch.object(index,"build",wraps=index.build) as build:
+                preview=index.preview(path)
+                self.assertEqual(preview["count"],3)
+                self.assertEqual(preview["tables"],1)
+                self.assertEqual(preview["images"][1]["section"],"现场")
+                data,_,images=flow.collect(rule,root,root,root,index)
+                context,targets,extra=images["material",1]
+                self.assertIn("操作日志正文",context)
+                self.assertNotIn("总结正文",context)
+                self.assertEqual(len(targets),1)
+                self.assertEqual(targets[0][1].name,"IMG-002.png")
+                self.assertEqual([p.name for p in extra],["IMG-001.png"])
+                with patch.object(flow.model_client,"chat_with_images",return_value=SimpleNamespace(text='{"status":"review","message":"复核"}')) as call:
+                    flow.execute(rule,data,images)
+                    self.assertEqual(call.call_args.args[1],[targets[0][1],extra[0]])
+                rule.steps[0].evidence_scope="full"
+                _,text,pics=prepare(rule.steps[0],root,root,index)
+                self.assertIn("总结正文",text)
+                self.assertEqual(len(pics),1)
+                self.assertEqual(build.call_count,1)
+                for name in ["blocks.json","sections.json","images.json","tables.json","content.md"]:
+                    self.assertTrue((root/"artifacts"/"DOC-001"/name).exists())
+
     def test_unverified_quote(self):
         rule=self.make(dict(tool="semantic",source="DJ-03",field="页眉",value="核对"))
         with patch.object(flow.model_client,"chat",return_value=SimpleNamespace(text='{"status":"passed","message":"ok","evidence":"虚构"}')):

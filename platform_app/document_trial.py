@@ -27,7 +27,7 @@ def docx_text(stream):
     return "\n".join(lines)
 
 
-def run_trial(rule, files):
+def run_trial(rule, files, preview=False):
     if sum(f.size or 0 for f in files) > LIMIT:
         raise ValueError("上传材料总计不能超过 50 MB")
     with TemporaryDirectory(prefix="rule-trial-") as folder:
@@ -74,6 +74,13 @@ def run_trial(rule, files):
             else:
                 with (source / name).open("xb") as out:
                     shutil.copyfileobj(upload.file, out)
+        if preview:
+            from .material_review import MaterialIndex, locate
+            if not direct:
+                raise ValueError("请先选择直接核对材料")
+            step=next(s for s in rule.steps if s.tool=="document")
+            path=locate(raw,step.document.strip())
+            return MaterialIndex(artifacts).preview(path)
         if any(source.iterdir()):
             try:
                 report = run_unit_parse(source, parsed)
