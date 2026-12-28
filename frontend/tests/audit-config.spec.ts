@@ -118,7 +118,7 @@ test('edit native thresholds, apply a partial suggestion and save unchanged opti
   await panel.getByText('恢复默认值').click()
   await expect(panel.getByLabel('二级最大间隔（年）')).toHaveValue('2')
 })
-test('single-system composition editor and image preset', async ({page})=>{
+test('single-system composition editor and neutral defaults', async ({page})=>{
   const items=initial().items.map(x=>({...x,fields:['名称']}))
   await page.route('**/api/audit-config',r=>r.fulfill({json:{items,revision:0}}))
   await page.goto('/#audit-config')
@@ -137,10 +137,11 @@ test('single-system composition editor and image preset', async ({page})=>{
   await page.getByText('← 返回列表').click()
   await page.getByText('＋ 新增稽核项').click()
   await page.getByText('组合条件',{exact:true}).click()
-  await page.getByLabel('检查工具').selectOption('vision')
-  await expect(page.getByLabel('检查工具')).toHaveValue('vision')
-  await expect(page.getByLabel('模型判定要求')).toHaveValue(/图片/)
-  await expect(page.getByText('试跑当前配置')).toHaveCount(0)
+  await expect(page.getByLabel('检查工具').locator('option[value="vision"]')).toHaveCount(0)
+  await page.getByText('＋ 新字段').click()
+  await expect(page.getByLabel('材料名称')).toHaveValue('')
+  await expect(page.locator('.center [placeholder*="演练"]')).toHaveCount(0)
+  await expect(page.locator('.center [placeholder*="恢复耗时"]')).toHaveCount(0)
 })
 test('select model audit directly, retain prompt and save',async({page})=>{
   await page.route('**/api/audit-config',r=>r.fulfill({json:{revision:0,items:initial().items.map(x=>({...x,fields:['名称']}))}}))
@@ -252,6 +253,9 @@ test('direct description uses arbitrary materials, references and chapter',async
   await page.getByText('＋ 新增稽核项').click()
   await expect(page.getByLabel('检查工具')).toHaveCount(0)
   await expect(page.getByText('季节与衣着核对',{exact:true})).toHaveCount(0)
+  for(const name of ['材料名称','检查章节（可选）','关联关键词（可选）','稽核要求']){
+    await expect(page.getByLabel(name,{exact:true})).toHaveValue('')
+  }
   await page.getByLabel('稽核项名称',{exact:true}).fill('核对设备状态')
   await page.getByLabel('材料名称',{exact:true}).fill('设备验收单')
   await page.getByLabel('检查章节（可选）').fill('验收照片')

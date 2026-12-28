@@ -32,13 +32,32 @@ def word_blocks(path, pictures):
         if isinstance(block, Table):
             text = "\n".join(" | ".join(cell.text for cell in row.cells) for row in block.rows)
         else:
-            text = block.text
             style = block.style.name if block.style else ""
             heading = re.fullmatch(r"(?:Heading|标题)\s*(\d)", style, re.I)
+            text = block.text
+            # Word may place the preceding section's last photo before the next
+            # heading in the same paragraph. Keep inline XML order.
+            if pictures and block._element.xpath(".//a:blip"):
+                buffer = []
+                for node in block._element.xpath(".//w:t|.//w:tab|.//w:br|.//w:cr|.//a:blip"):
+                    if node.tag != qn("a:blip"):
+                        buffer.append((node.text or "") if node.tag==qn("w:t") else
+                                      ("\t" if node.tag==qn("w:tab") else "\n"))
+                        continue
+                    fragment = "".join(buffer).strip()
+                    if fragment:
+                        yield ("#"*int(heading[1])+" " if heading else "")+fragment, None, "text"
+                        heading = None
+                    buffer.clear()
+                    part = doc.part.related_parts.get(node.get(qn("r:embed")))
+                    yield "", part.blob if part else b"", "image"
+                text = "".join(buffer).strip()
+                if not text:
+                    continue
             if heading:
                 text = "#" * int(heading[1]) + " " + text
         yield text, None, "table" if isinstance(block, Table) else "text"
-        if pictures:
+        if pictures and isinstance(block, Table):
             for node in block._element.xpath(".//a:blip"):
                 rel = node.get(qn("r:embed"))
                 part = doc.part.related_parts.get(rel)
@@ -97,7 +116,7 @@ class MaterialIndex:
                 n = len(lines)+1
                 match = re.match(r"^\s*(#{1,6})\s+(.+)",line)
                 styled = styled or bool(match)
-                if match or not styled and re.match(r"^\s*(?:[一二三四五六七八九十]+[、．]|第.{1,6}章\s*)\S",line):
+                if kind!="table" and (match or not styled and re.match(r"^\s*(?:[一二三四五六七八九十]+[、．]|第.{1,6}章\s*)\S",line)):
                     level = len(match[1]) if match else 1
                     while stack and stack[-1]["level"]>=level:
                         stack.pop()["end"]=n-1
@@ -127,6 +146,8 @@ class MaterialIndex:
                 items.append(dict(id=f"B-{n}",line=n,type=kind_line,section=stack[-1]["id"] if stack else None,text=line))
         for sec in stack:
             sec["end"]=len(lines)
+        for sec in sections:
+            sec["image_ids"]=[p["id"] for p in photos if sec["start"]<=p["line"]<=sec["end"]]
         (folder/"content.md").write_text("\n".join(lines),"utf8")
         for key, value in {"document":{"name":path.name,"version":1},"blocks":items,"sections":sections,
                            "tables":tables,"images":photos}.items():
@@ -143,7 +164,17 @@ class MaterialIndex:
                     text="\n".join(lines))
 
 
-def bounds(lines,chapter):
+def bounds(lines,chapter,sections=()):
+    # Prefer the same block ranges displayed by the preview. Preserve the
+    # legacy plain-text lookup for documents without indexed headings.
+    if chapter:
+        def key(title):
+            return re.sub(r"\s+", "", _without_number_prefix(title))
+        matches=[s for s in sections if key(s["title"])==key(chapter)]
+        if len(matches)>1:
+            raise ValueError("章节标题不唯一，请核对正文和目录")
+        if matches:
+            return matches[0]["start"],matches[0]["end"]
     start, end = 1, len(lines)
     if chapter:
         try:
@@ -166,12 +197,12 @@ def bounds(lines,chapter):
 def prepare(step,root,folder,index=None):
     path=locate(root,step.document)
     storage,lines,sections,photos,_=(index or MaterialIndex(folder)).get(path)
-    start,end=bounds(lines,step.chapter)
+    start,end=bounds(lines,step.chapter,sections)
     refs = []
     if step.evidence_scope=="full" and step.chapter:
         refs.extend(lines[:start-1]+lines[end:])
     if step.evidence_scope=="chapter" and step.evidence_chapter:
-        a,b=bounds(lines,step.evidence_chapter)
+        a,b=bounds(lines,step.evidence_chapter,sections)
         refs.extend(lines[a-1:b])
     for term in dict.fromkeys(t.strip() for t in re.split(r"[,，、\n]",step.references) if t.strip()):
         hits = [i for i,line in enumerate(lines) if term in line]
@@ -183,9 +214,9 @@ def prepare(step,root,folder,index=None):
             refs.append(lines[i])
             if lines[i].strip(" #：:|*") == term and i+1 < len(lines):
                 refs.append(lines[i+1])
-    prefix = "\n".join(refs)
+    prefix = "\n".join(line for line in refs if not line.startswith("[嵌入图片 · 第"))
     body = "\n".join(lines[start-1:end]).strip()
-    if not body or (step.chapter and end == start):
+    if not step.pictures and (not body or (step.chapter and end == start)):
         raise ValueError("指定范围没有可读正文，请核对标题或扫描件")
     context = (("辅助证据：\n"+prefix+"\n重点检查内容：\n" if prefix else "") + body).strip()
     if len(context)>24000:
@@ -194,7 +225,7 @@ def prepare(step,root,folder,index=None):
     if step.pictures:
         selected = [p for p in photos if start<=p["line"]<=end]
         if not selected:
-            raise ValueError("所选范围没有可读取的嵌入图片，请检查章节和文档格式")
+            raise ValueError(f"「{step.chapter or '全文'}」第 {start}–{end} 行未找到嵌入图片，请在预览中核对图片位置")
         if len(selected)>30:
             raise ValueError("所选范围超过 30 张图片，请缩小章节范围")
         for pic in selected:

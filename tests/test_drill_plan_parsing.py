@@ -71,8 +71,8 @@ class DrillPlanParsingTests(unittest.TestCase):
                 ],
                 check=False,
                 capture_output=True,
-                text=True,
-                env=environment,
+                encoding="utf-8",
+                env={**environment, "PYTHONIOENCODING": "utf-8"},
             )
 
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)

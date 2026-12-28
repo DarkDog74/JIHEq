@@ -188,6 +188,8 @@ class PlatformAppTests(unittest.TestCase):
                 return {"status": "completed", "text": "已复述"}
 
             with (
+                patch("platform_app.audit_service.available_item_ids", return_value=["TEST-01","TEST-02"]),
+                patch("platform_app.rule_center.get_rule_spec", return_value=SimpleNamespace(uses_model=False)),
                 patch("platform_app.material_checks.check_materials", return_value=([], {})),
                 patch(
                     "platform_app.audit_service.paired_item_ids",
@@ -258,6 +260,8 @@ class PlatformAppTests(unittest.TestCase):
             events: list[dict[str, object]] = []
 
             with (
+                patch("platform_app.audit_service.available_item_ids", return_value=["TEST-01","TEST-02"]),
+                patch("platform_app.rule_center.get_rule_spec", return_value=SimpleNamespace(uses_model=False)),
                 patch("platform_app.material_checks.check_materials", return_value=([], {})),
                 patch(
                     "platform_app.audit_service.paired_item_ids",

@@ -117,12 +117,12 @@ previous 是前次建议。current 是编辑器配置。用户明确要求修改
 新建稽核项或修改 flow、model_flow 时，即使只有一个条件也使用以下格式覆盖前述简单格式。始终只限同一系统，禁止跨系统。
 {"reply":"解释","rule":{"name":"名称","op":"flow","join":"all","steps":[{"tool":"equal","source":"DJ-02","field":"声明安全等级","other":"FX-02","target":"声明安全等级","normalize":false}]},"sample":{"DJ-02":{"声明安全等级":2},"FX-02":{"声明安全等级":2}}}
 join 为 all 全部满足或 any 任一满足。1至10条，来源及字段严格选 sources，禁止虚构。多轮编辑返回修改后的完整步骤。
-tool 为 required 非空、contains 包含关键词(value)、equals 等于指定值(value)、equal 单值相等、not_equal 两字段不得相同、set 列表集合相等、days 从左到右不超过 value 天、semantic 文本判断(value 为要求)、vision 兼容已有演练报告图文配置。仅 equal/not_equal/set/days 需要 other 和 target。value 均为字符串，normalize 为忽略大小写空白。sample 按编号分组，图文检查不提供样本。"""
+tool 为 required 非空、contains 包含关键词(value)、equals 等于指定值(value)、equal 单值相等、not_equal 两字段不得相同、set 列表集合相等、days 从左到右不超过 value 天、semantic 文本判断(value 为要求)、vision 仅用于兼容已有配置，新增图文检查使用 document。仅 equal/not_equal/set/days 需要 other 和 target。value 均为字符串，normalize 为忽略大小写空白。sample 按编号分组，图文检查不提供样本。"""
         prompt += """
 优先遵守本段。用户可提出未注册的新字段及新的判断要求。不得仅因未注册而拒绝。仅限本系统已解析 Markdown，不得生成代码。
-在 flow 的 rule.inputs 数组声明新字段，格式 [{"name":"恢复耗时","document":"应急演练报告","mode":"label","query":"恢复耗时"}]。
+在 flow 的 rule.inputs 数组声明新字段，格式 [{"name":"字段名称","document":"材料名称","mode":"label","query":"字段名称"}]。
 document 填当前材料文件名不含扩展名。mode 为 label 提取冒号或表格键值，column 取 Markdown 表格整列，section 取标题下正文，model 按 query 自然语言要求抽取有证据的单个原文值。查询键不得附冒号。字段名须唯一。
-引用输入时 source 或 other 为 DOC，field 或 target 为对应 name。sample 示例 {"材料":{"应急演练报告":"恢复耗时：25"}}。新增工具 min 数字不低于、max 数字不超过，value 为纯数字字符串。tool=reason 时 source=DOC，field=全部新字段，value 是用户自定义的多字段联合判断标准，使用全部新字段。tool=audit 时 source 为已有编号，复用该项原始完整判定。每次返回完整配置。无对应材料或判断标准时提问。"""
+引用输入时 source 或 other 为 DOC，field 或 target 为对应 name。sample 示例 {"材料":{"材料名称":"字段名称：示例值"}}。新增工具 min 数字不低于、max 数字不超过，value 为纯数字字符串。tool=reason 时 source=DOC，field=全部新字段，value 是用户自定义的多字段联合判断标准，使用全部新字段。tool=audit 时 source 为已有编号，复用该项原始完整判定。每次返回完整配置。无对应材料或判断标准时提问。"""
     if not req.builtin:
         prompt += """
 直接描述材料检查时优先使用 model_flow，steps 示例 [{"tool":"document","source":"DOC","document":"材料名称","chapter":"章节标题或空字符串","pictures":false,"references":"关联关键词，以逗号分隔","value":"用户的完整判定要求"}]。

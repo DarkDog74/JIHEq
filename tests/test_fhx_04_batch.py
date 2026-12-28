@@ -31,11 +31,12 @@ class FHX04BatchTests(unittest.TestCase):
             summary = run_batch(dataset_dir=dataset, item_id="FHX-04", output_dir=output)
             self.assertEqual(
                 summary["audit_counts"],
-                {"passed": 2, "failed": 3, "not_applicable": 0},
+                {"passed": 2, "failed": 2, "not_applicable": 0, "needs_review": 1},
             )
             runs = {row["unit"].split("/")[-1]: row for row in summary["runs"]}
             self.assertEqual(runs["缺评测表"]["status"], "missing_document")
             self.assertEqual(runs["结构异常"]["status"], "extraction_error")
+            self.assertEqual(runs["结构异常"]["classification"], "needs_review")
             self.assertTrue((output / "部门" / "有空项有文件" / "FHX-04" / "FHX-04.json").is_file())
             self.assertTrue((output / "部门" / "有空项有文件" / "FHX-04" / "稽核结果.json").is_file())
             terminal = format_batch_summary(summary, output)

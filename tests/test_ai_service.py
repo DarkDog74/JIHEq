@@ -374,6 +374,8 @@ class AuditItemCallbackTests(unittest.TestCase):
                 }
             )
             with (
+                patch("platform_app.audit_service.available_item_ids", return_value=["TEST-01","TEST-02"]),
+                patch("platform_app.rule_center.get_rule_spec", return_value=SimpleNamespace(uses_model=False)),
                 patch("platform_app.material_checks.check_materials", return_value=([], {})),
                 patch("platform_app.audit_service.paired_item_ids", return_value=["TEST-01"]),
                 patch("platform_app.audit_service.audit_item_name", return_value="测试项"),
@@ -418,6 +420,8 @@ class AuditItemCallbackTests(unittest.TestCase):
                 rule=lambda _: {"passed": True, "message": "固定结论通过", "issues": []}
             )
             with (
+                patch("platform_app.audit_service.available_item_ids", return_value=["TEST-01","TEST-02"]),
+                patch("platform_app.rule_center.get_rule_spec", return_value=SimpleNamespace(uses_model=False)),
                 patch("platform_app.material_checks.check_materials", return_value=([], {})),
                 patch("platform_app.audit_service.paired_item_ids", return_value=["TEST-01"]),
                 patch("platform_app.audit_service.audit_item_name", return_value="测试项"),

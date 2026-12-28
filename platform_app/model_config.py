@@ -299,16 +299,42 @@ def normalize_config(payload: Mapping[str, Any]) -> dict[str, Any]:
     return normalized
 
 
+def _owner_only(path: Path) -> None:
+    if os.name != "nt":
+        os.chmod(path, 0o600)
+        return
+    # Protected DACL, granting full control only to the file owner (OWNER RIGHTS).
+    import ctypes as c
+    api = c.WinDLL("advapi32", use_last_error=True)
+    sd = c.c_void_p()
+    if not api.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            "D:P(A;;FA;;;OW)", 1, c.byref(sd), None):
+        raise c.WinError(c.get_last_error())
+    try:
+        if not api.SetFileSecurityW(str(path), c.c_uint32(0x80000004), sd):
+            raise c.WinError(c.get_last_error())
+    finally:
+        c.windll.kernel32.LocalFree(sd)
+
+
 def _tighten_permissions(path: Path) -> None:
     """把已存在的配置文件权限收紧为仅属主可读写；失败不影响读取。"""
     try:
         if path.exists() and (path.stat().st_mode & 0o777) != 0o600:
-            os.chmod(path, 0o600)
+            _owner_only(path)
     except OSError:
         pass
 
 
+_config_lock = threading.RLock()
+
+
 def load_model_config(path: Path = MODEL_CONFIG_PATH) -> dict[str, Any]:
+    with _config_lock:
+        return _load_model_config(path)
+
+
+def _load_model_config(path: Path = MODEL_CONFIG_PATH) -> dict[str, Any]:
     """读取完整配置（含明文密钥，仅限服务端内部使用）。
 
     读取时顺带收紧权限：升级部署前遗留的 0644 配置文件无需等下一次保存。
@@ -341,6 +367,11 @@ def save_model_config(
     payload: Mapping[str, Any], path: Path = MODEL_CONFIG_PATH
 ) -> dict[str, Any]:
     """保存配置；api_key 留空表示沿用已保存密钥。返回脱敏视图。"""
+    with _config_lock:
+        return _save_model_config(payload, path)
+
+
+def _save_model_config(payload, path):
     ensure_storage()
     existing = load_model_config(path)
     merged = dict(payload)
@@ -354,11 +385,14 @@ def save_model_config(
     # replace 对方的临时文件；os.open 的 0o600 使文件自创建起即仅属主可读写，
     # 不存在 write→chmod 之间的宽权限窗口。
     tmp_path = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    descriptor = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(json.dumps(normalized, ensure_ascii=False, indent=2))
-    os.chmod(tmp_path, 0o600)  # 同名残留时统一收紧；新创建时与 0o600 一致
-    tmp_path.replace(path)
+    descriptor = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            _owner_only(tmp_path)
+            handle.write(json.dumps(normalized, ensure_ascii=False, indent=2))
+        tmp_path.replace(path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
     return public_view(normalized)
 
 

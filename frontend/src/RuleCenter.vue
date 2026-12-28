@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {type DocInput,type Step,describe,tools,newStep,inputModes} from './flow'
+import {type DocInput,type Step,describe,tools,newTools,newStep,inputModes} from './flow'
 import AuditMethod from './AuditMethod.vue'
 import {computed, nextTick, onMounted, ref, watch} from 'vue'
 import RuleAssistant from './RuleAssistant.vue'
@@ -184,10 +184,10 @@ function applySuggestion(rule:Rule,example?:Record<string,unknown>){
 const uploads=ref<File[]>([])
 const uploadKey=ref(0)
 const trialResult=ref('')
-type Preview={name:string;text:string;count:number;tables:number;sections:{title:string;start:number;end:number}[];images:{id:string;section:string;line:number;thumbnail:string}[]}
+type Preview={name:string;text:string;count:number;tables:number;sections:{title:string;start:number;end:number;image_ids?:string[]}[];images:{id:string;section:string;line:number;thumbnail:string}[]}
 const preview=ref<Preview>()
 watch([uploads,()=>form.value.id,()=>form.value.steps?.[0]?.document],()=>preview.value=undefined)
-const materialHints=computed(()=>Array.from(new Set([...documents.value,...(form.value.steps?.filter(s=>s.tool==='document').map(s=>[s.document,s.chapter].filter(Boolean).join(' · '))||[]),...(form.value.steps?.filter(s=>s.tool==='vision').map(s=>'应急演练报告.docx · '+(s.chapter||'演练过程至文末'))||[]),...(props.builtin?meta.value.materials??[]:[])])))
+const materialHints=computed(()=>Array.from(new Set([...documents.value,...(form.value.steps?.filter(s=>s.tool==='document').map(s=>[s.document,s.chapter].filter(Boolean).join(' · '))||[]),...(form.value.steps?.filter(s=>s.tool==='vision').map(s=>s.source+' · '+(s.chapter||'默认范围'))||[]),...(props.builtin?meta.value.materials??[]:[])])))
 function pickFiles(event:Event){
   uploads.value=Array.from((event.target as HTMLInputElement).files||[])
   trialResult.value=''
@@ -221,7 +221,7 @@ function formatTrial(data:Parameters<typeof status>[0] & {steps?:TrialStep[];bas
   const count=data.steps.filter(x=>x.image).length
   const details=data.steps.map(x=>[
     ({passed:'通过',review:'需复核',failed:'不通过'} as Record<string,string>)[x.status]+' · '+x.message,
-    x.date&&'演练日期 · '+x.date,x.visual&&'图片所见 · '+x.visual,
+    x.date&&'日期 · '+x.date,x.visual&&'图片所见 · '+x.visual,
     x.evidence&&'正文依据 · '+x.evidence
   ].filter(Boolean).join('\n'))
   return [summary+(count?' · 定位到 '+count+' 张图片':''),...details].join('\n\n')
@@ -377,7 +377,7 @@ onMounted(()=>send())
       <RuleAssistant :parameters="meta.parameters" :form="form" :builtin="!!builtin" :csrf-token="csrfToken" @apply="applySuggestion" @unauthorized="emit('unauthorized')" />
       <div class="pair">
         <label>编号<input v-model.trim="form.id" :disabled="!!selected" placeholder="USR-001"></label>
-        <label>稽核项名称<input v-model.trim="form.name" maxlength="100" placeholder="例如，系统名称不能为空"></label>
+        <label>稽核项名称<input v-model.trim="form.name" maxlength="100" placeholder="填写稽核项名称"></label>
       </div>
       <p v-if="builtin">当前生效配置 · {{current?.versions.length?'V'+current.versions.length:'系统默认'}} {{current?.draft?' · 正在编辑草稿':''}} {{builtin.enabled?'':' · 此项未勾选'}}<br>提取字段 · {{meta.fields.join('、') || '以任务提取结果为准'}}</p>
       <label v-else-if="!combined">字段来源 · 复用内置稽核项的提取器，独立执行
@@ -404,7 +404,7 @@ onMounted(()=>send())
         <p>可直接指定本系统的材料和提取方法。已有字段可在下方直接选择。</p>
         <article v-for="(x,i) in form.inputs" :key="i" class="parameters">
           <header><strong>字段 {{i+1}}</strong><button @click="form.inputs?.splice(i,1)">删除字段</button></header>
-          <div class="pair"><label>材料名称<input v-model.trim="x.document" placeholder="例如，应急演练报告"></label>
+          <div class="pair"><label>材料名称<input v-model.trim="x.document" placeholder="填写材料名称或文件名关键词"></label>
           <label>新字段名<input :value="x.name" @input="renameInput(x.name,($event.target as HTMLInputElement).value);x.name=($event.target as HTMLInputElement).value"></label></div>
           <label>提取方法<select v-model="x.mode"><option v-for="(name,key) in inputModes" :key="key" :value="key">{{name}}</option></select></label>
           <label>{{x.mode==='model'?'提取要求':x.mode==='section'?'章节标题关键词':x.mode==='column'?'列名':'原文标签（不含冒号）'}}<textarea v-model="x.query" :rows="x.mode==='model'?3:1"></textarea></label>
@@ -421,7 +421,7 @@ onMounted(()=>send())
           <option v-if="!builtin" :value="form.op==='model_flow'?'model_flow':'flow'">使用条件编辑器</option><option value="required">非空</option><option value="equals">等于</option>
           <option value="contains">包含</option><option value="model">模型判断</option>
         </select></label>
-        <label v-if="!combined && !['native','template','minimum','configured'].includes(form.op)">字段路径<input v-model.trim="form.field" :placeholder="form.op==='model'?'留空使用全部字段':'例如，系统名称 或 基本信息.系统名称'"></label>
+        <label v-if="!combined && !['native','template','minimum','configured'].includes(form.op)">字段路径<input v-model.trim="form.field" :placeholder="form.op==='model'?'留空使用全部字段':'填写字段名，多级路径用点分隔'"></label>
       </div>
       <section v-if="combined && form.steps" class="logic">
         <p v-if="!direct">一条条件即可保存。需要同时检查多项内容时，点击「添加条件」。</p>
@@ -432,7 +432,7 @@ onMounted(()=>send())
             <button :aria-pressed="!isModel(step)" @click="isModel(step) && chooseTool(step,'required')">规则稽核</button>
             <button :aria-pressed="isModel(step)" @click="!isModel(step) && chooseTool(step,'semantic')">模型稽核</button>
           </div>
-          <label v-if="!direct">检查工具<select :value="step.tool" @change="chooseTool(step,($event.target as HTMLSelectElement).value)"><option v-for="(label,k) in tools" :key="k" :value="k">{{label}}</option></select></label>
+          <label v-if="!direct">检查工具<select :value="step.tool" @change="chooseTool(step,($event.target as HTMLSelectElement).value)"><option v-for="(label,k) in (step.tool==='vision'?tools:newTools)" :key="k" :value="k">{{label}}</option></select></label>
           <div v-if="step.tool==='document'">
             <div class="pair">
               <label>材料名称<input v-model.trim="step.document" maxlength="160" placeholder="填写文件名或唯一关键词"></label>
@@ -453,10 +453,10 @@ onMounted(()=>send())
             <small>支持 DOCX、PDF 和 UTF-8 文本。所选内容最多 24000 字，逐图核对最多 30 张嵌入图片。</small>
           </div>
           <div v-else-if="step.tool==='vision'">
-            <strong>应急演练报告 · 逐图核对</strong>
-            <label>照片章节标题<input v-model.trim="step.chapter" maxlength="100" placeholder="例如，演练现场照片记录"></label>
-            <p>{{step.chapter?'只核对该章节内的图片，附带报告中的演练日期和图片附近文字。':'未指定章节，将检查「演练过程」标题后至文末的全部图片。'}}</p>
-            <label><input type="checkbox" v-model="step.require_date"> 必须有演练日期，缺失时转人工复核</label>
+            <strong>原有图文核对 · {{step.source}}</strong>
+            <label>检查章节标题<input v-model.trim="step.chapter" maxlength="100" placeholder="填写正文中的章节标题"></label>
+            <p>{{step.chapter?'仅核对指定章节的图片，并参考日期和图片附近文字。':'未指定章节时沿用原提取器的范围。'}}</p>
+            <label><input type="checkbox" v-model="step.require_date"> 必须有日期，缺失时转人工复核</label>
           </div>
           <p v-else-if="step.tool==='reason'">使用上方全部新字段，可在提示词中写明字段之间的关系、例外和判定标准。</p>
           <label v-else-if="step.tool==='audit'">内置判定工具<select v-model="step.source"><option value="">选择内置项</option><option v-for="x in items" :key="x.id" :value="x.id">{{x.id}} · {{x.name}}</option></select></label>
@@ -501,7 +501,7 @@ onMounted(()=>send())
         <section v-if="direct && preview && form.steps?.[0]" class="preview">
           <strong>{{preview.name}} · {{preview.sections.length}} 个标题 · {{preview.tables}} 个表格块 · {{preview.count}} 张图片</strong>
           <p>预览不调用模型。可点击标题指定重点检查章节。</p>
-          <button v-for="sec in preview.sections" :key="sec.start" @click="form.steps[0].chapter=sec.title">{{sec.title}}（{{sec.start}}–{{sec.end}} 行）</button>
+          <button v-for="sec in preview.sections" :key="sec.start" @click="form.steps[0].chapter=sec.title">{{sec.title}}（{{sec.start}}–{{sec.end}} 行 · {{sec.image_ids?.length||0}} 张图）</button>
           <details><summary>查看完整正文与图片位置</summary><pre>{{preview.text}}</pre></details>
           <div class="thumbs"><figure v-for="pic in preview.images" :key="pic.id">
             <img v-if="pic.thumbnail" :src="'data:image/jpeg;base64,'+pic.thumbnail" :alt="pic.id">
@@ -514,13 +514,13 @@ onMounted(()=>send())
         <p v-if="trialResult" role="status">{{trialResult}}</p>
       </section>
       <p v-if="hasMaterial">请使用实际材料试跑。未匹配到唯一材料或指定章节时会提示复核。</p>
-      <p v-else-if="form.steps?.some(s=>s.tool==='vision')">请上传含嵌入照片的应急演练报告，文件名请保留「应急演练报告」。仅粘贴文字无法核对照片。</p>
+      <p v-else-if="form.steps?.some(s=>s.tool==='vision')">请上传原提取器所需的含嵌入图片的文档。</p>
       <p v-else-if="form.steps?.some(s=>s.tool==='audit'&&typedModel(s.source))">该检查需要上传实际材料。</p>
       <p v-else-if="meta.uses_model && ['native','template','configured'].includes(form.op)">原生判定依赖完整任务材料，不支持手填 JSON 试跑。</p>
       <details v-else open><summary>试跑输入 · {{documents.length?"粘贴材料原文":"使用提取后的字段 JSON"}}</summary>
         <p>{{form.op==='configured'?'请核对模拟输入，空值占位处需填写提取后的字段。试跑对比系统默认和当前配置，不保存结果。':'试跑不保存结果。模型判断会将选定字段发送至平台配置的模型。'}}</p>
         <button v-if="combined && (!documents.length || form.steps?.some(s=>s.tool!=='reason' && (s.source!=='DOC'||s.other&&s.other!=='DOC')))" @click="buildSample">按所选字段生成模拟输入</button>
-        <label v-for="doc in documents" :key="doc">粘贴原文 · {{doc}}<textarea v-model="raw[doc]" rows="5" placeholder="例如，恢复耗时：25"></textarea></label>
+        <label v-for="doc in documents" :key="doc">粘贴原文 · {{doc}}<textarea v-model="raw[doc]" rows="5" placeholder="粘贴待检查的材料原文"></textarea></label>
         <textarea v-if="!documents.length || form.steps?.some(s=>s.tool!=='reason' && (s.source!=='DOC'||s.other&&s.other!=='DOC'))" v-model="sample" rows="4"></textarea><button @click="send('test')">试跑当前配置</button>
       </details>
       </div>

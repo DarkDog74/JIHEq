@@ -650,6 +650,9 @@ def format_batch_summary(summary: JsonObject, output_dir: Path) -> str:
                         if issue_preview
                         else "稽核规则未通过"
                     )
+                    headers = [x for x in record.get("audit_issues", []) if "缺少必填列" in x]
+                    if headers:
+                        issues = "；".join(headers + ([issues] if issue_preview else []))
                 elif summary.get("item_id") == "FX-10":
                     field_counts = record.get("problem_field_counts") or {}
                     issue_preview = "、".join(

@@ -126,15 +126,15 @@ FX13_FAIL_MARKDOWN = """# 附录C 已有安全措施分析表
 # 附录D 脆弱性识别及赋值表
 """
 
-ZIC03_INCOMPLETE_INVENTORY = """| 资产IP | 映射IP | 资产类型 | 责任人 |
-| --- | --- | --- | --- |
-| 10.0.0.1 |  | 服务器 | 张三 |
-| 10.0.0.2 |  | 服务器 |  |
+ZIC03_INCOMPLETE_INVENTORY = """| 资产IP | 映射IP | 资产类型 | 资产型号 | 设备厂商 | 网络位置 | 责任人 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 10.0.0.1 |  | 服务器 | A | 厂商甲 | 内网 | 张三 |
+| 10.0.0.2 |  | 服务器 | B | 厂商乙 | 内网 |  |
 """
 
-ZIC03_COMPLETE_INVENTORY = """| 资产IP | 资产类型 | 责任人 |
-| --- | --- | --- |
-| 10.0.0.1 | 服务器 | 张三 |
+ZIC03_COMPLETE_INVENTORY = """| 资产IP | 资产类型 | 资产型号 | 设备厂商 | 网络位置 | 责任人 |
+| --- | --- | --- | --- | --- | --- |
+| 10.0.0.1 | 服务器 | A | 厂商甲 | 内网 | 张三 |
 """
 
 LEVEL_TWO_REPORT = """## 2. 安全等级的计算方法
@@ -358,7 +358,8 @@ class BatchProcessTests(unittest.TestCase):
             runs = {r["unit"].split("/")[-1]: r for r in summary["runs"]}
             self.assertEqual(runs["缺k"]["status"], "success")
             self.assertEqual(runs["权重冲突"]["status"], "extraction_error")
-            self.assertTrue(all(r["classification"] == "failed" for r in runs.values()))
+            self.assertEqual(runs["缺k"]["classification"], "failed")
+            self.assertEqual(runs["权重冲突"]["classification"], "needs_review")
 
     def test_units_are_audited_independently_without_cross_unit_conflicts(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -799,6 +800,17 @@ class BatchProcessTests(unittest.TestCase):
                 (output / "部门A" / "完整赋值" / "FX-10" / "FX-10.json").is_file()
             )
 
+    def test_zic_03_missing_columns_are_reported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "材料"
+            unit = make_unit(root, "部门A", "系统1")
+            (unit/"资产清单.md").write_text(
+                "| 资产IP | 资产类型 | 责任人 |\n| --- | --- | --- |\n| 10.0.0.1 | 服务器 | 张三 |", encoding="utf8")
+            output = Path(directory) / "output"
+            summary = run_batch(dataset_dir=root,item_id="ZIC-03",output_dir=output)
+            self.assertEqual(summary["runs"][0]["classification"],"failed")
+            self.assertIn("缺少必填列：资产型号、设备厂商、网络位置",format_batch_summary(summary,output))
+
     def test_zic_03_reports_pass_fail_and_missing_document_per_unit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "测试集"
@@ -817,8 +829,8 @@ class BatchProcessTests(unittest.TestCase):
 
             terminal_output = format_batch_summary(summary, output)
             self.assertIn("[ZIC-03] ❌ 不通过 | 部门A/系统1", terminal_output)
-            self.assertIn("资产记录=2 | 不完整记录=2 | 缺失单元格=3", terminal_output)
-            self.assertIn("缺失字段：映射IP×2、责任人×1", terminal_output)
+            self.assertIn("资产记录=2 | 不完整记录=1 | 缺失单元格=1", terminal_output)
+            self.assertIn("缺失字段：责任人×1", terminal_output)
             self.assertIn("[ZIC-03] ✅ 通过 | 部门A/系统2", terminal_output)
             self.assertIn("[ZIC-03] ❌ 不通过 | 部门A/系统3 | 原因：缺少目标文档：资产清单", terminal_output)
             self.assertTrue((output / "部门A" / "系统1" / "ZIC-03" / "ZIC-03.json").is_file())

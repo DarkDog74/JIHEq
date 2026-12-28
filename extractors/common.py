@@ -164,7 +164,7 @@ def find_beian_field(beian: Mapping[str, Any], needle: str) -> str | None:
 
 def _portable_path(path: Path, system_root: Path) -> str:
     try:
-        return str(path.resolve().relative_to(system_root.resolve()))
+        return path.resolve().relative_to(system_root.resolve()).as_posix()
     except ValueError:
         return str(path)
 

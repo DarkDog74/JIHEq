@@ -111,10 +111,10 @@ def collect(rule, parsed, directory, source_dir=None, material_index=None):
         from .material_review import prepare
         try:
             path, context, photos = prepare(step,source_dir or parsed,directory/f"material-{i}",material_index)
-            storage,lines,_,pics,_=material_index.get(path)
+            storage,lines,sections,pics,_=material_index.get(path)
             extra=[]
             if step.evidence_images and step.evidence_scope in ("chapter","full"):
-                first,last=bounds(lines,step.evidence_chapter)
+                first,last=bounds(lines,step.evidence_chapter,sections)
                 extra=[p for p in pics if first<=p["line"]<=last and p["line"] not in {n for n,_ in photos}]
                 if not extra or len(extra)>6 or any(not p["file"] for p in extra):
                     raise ValueError("辅助章节需包含 1 至 6 张可读的独立图片，请核对范围")
@@ -329,8 +329,9 @@ def review_document(step,index,data,images):
         marker=f"[嵌入图片 · 第{line}行]"
         marked=context.replace(marker,"[当前核对图片]",1)
         row=model(step,marked,path,extra) if path else result("review","图片无法读取")
-        rows.append({**row,"image":str(number),"line":line,
-                     "message":f"图{number} · "+row["message"]})
+        image_id=path.stem if path else f"图{number}"
+        rows.append({**row,"image":image_id,"line":line,
+                     "message":f"{image_id}（正文第{line}行） · "+row["message"]})
     return rows
 
 

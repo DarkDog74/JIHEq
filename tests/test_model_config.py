@@ -17,6 +17,24 @@ from platform_app.model_config import (
 )
 
 
+def assert_owner_only(test, path):
+    if os.name != "nt":
+        test.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        return
+    import ctypes as c
+    api = c.windll.advapi32
+    size = c.c_ulong()
+    api.GetFileSecurityW(str(path), 4, None, 0, c.byref(size))
+    sd = c.create_string_buffer(size.value)
+    test.assertTrue(api.GetFileSecurityW(str(path), 4, sd, size, c.byref(size)))
+    acl = c.c_wchar_p()
+    test.assertTrue(api.ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, 1, 4, c.byref(acl), None))
+    try:
+        test.assertEqual(acl.value, "D:P(A;;FA;;;OW)")
+    finally:
+        c.windll.kernel32.LocalFree(acl)
+
+
 class NormalizeConfigTests(unittest.TestCase):
     def test_strips_trailing_slash_and_whitespace(self) -> None:
         normalized = normalize_config(
@@ -83,7 +101,7 @@ class SaveLoadConfigTests(unittest.TestCase):
                 {"base_url": "https://api.example.com/v1", "api_key": "sk-secret-0000"},
                 path=path,
             )
-            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+            assert_owner_only(self,path)
 
     def test_missing_file_returns_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -194,7 +212,7 @@ class ConfigPermissionAndConcurrencyTests(unittest.TestCase):
 
             load_model_config(path)
 
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            assert_owner_only(self,path)
 
     def test_concurrent_saves_do_not_collide(self) -> None:
         # 并发保存（保存 + 测试连接同时点击）使用各自的临时文件，互不 replace
@@ -216,7 +234,7 @@ class ConfigPermissionAndConcurrencyTests(unittest.TestCase):
                 thread.join()
 
             self.assertEqual(errors, [])
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            assert_owner_only(self,path)
 
 
 if __name__ == "__main__":

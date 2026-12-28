@@ -61,7 +61,7 @@ async function ask(){
   <p v-if="direct">描述要检查的材料、范围和判断标准，DSH 会生成可编辑的建议。不会发送上传的材料。</p>
   <p v-else>发送当前稽核项、对话和可选字段给 DSH。不会发送任务材料或手填样本。请勿在对话中填写敏感信息。</p>
   <p v-for="(line,index) in history" :key="index" class="bubble">{{ line }}</p>
-  <textarea v-model="input" maxlength="2000" rows="3" :disabled="pending" :placeholder="direct?'想检查哪份材料？说明需要核对的内容和通过条件。':builtin?'描述要调整的阈值、判断条件或提示词':'例如，从应急演练报告提取新字段“恢复耗时”，检查是否不超过 30 分钟'" @keydown.ctrl.enter.prevent="ask"></textarea>
+  <textarea v-model="input" maxlength="2000" rows="3" :disabled="pending" :placeholder="direct?'想检查哪份材料？说明需要核对的内容和通过条件。':builtin?'描述要调整的阈值、判断条件或提示词':'说明材料、需要提取的字段和判断条件'" @keydown.ctrl.enter.prevent="ask"></textarea>
   <div class="bar">
     <label v-if="!direct"><input v-model="trial" type="checkbox"> 用模拟数据试跑非模型稽核项</label>
     <button :disabled="pending" @click="clear">清空对话</button>

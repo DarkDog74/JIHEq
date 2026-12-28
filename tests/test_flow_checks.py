@@ -215,6 +215,34 @@ class FlowTests(unittest.TestCase):
                 for name in ["blocks.json","sections.json","images.json","tables.json","content.md"]:
                     self.assertTrue((root/"artifacts"/"DOC-001"/name).exists())
 
+    def test_inline_image_preceding_next_heading(self):
+        from docx import Document
+        from PIL import Image
+        from io import BytesIO
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            doc=Document()
+            doc.add_paragraph("一、时间安排")
+            doc.add_paragraph("时间：2024年7月17日")
+            blob=BytesIO()
+            Image.new("RGB",(24,24),"green").save(blob,"PNG")
+            for _ in range(4):
+                doc.add_picture(blob)
+            doc.add_paragraph("二、现场照片")
+            para=doc.add_paragraph()
+            para.add_run().add_picture(blob)
+            para.add_run("三、演练总结")
+            doc.add_paragraph("不应进入模型的总结")
+            doc.save(root/"演练报告.docx")
+            rule=self.make(dict(tool="document",source="DOC",document="演练报告",
+                chapter="现场照片",pictures=True,evidence_scope="chapter",evidence_chapter="时间安排",value="检查照片"))
+            data,_,images=flow.collect(rule,root,root)
+            context,photos,extra=images["material",1]
+            self.assertEqual([p.name for _,p in photos],["IMG-005.png"])
+            self.assertIn("2024年7月17日",context)
+            self.assertNotIn("不应进入",context)
+            self.assertFalse(extra)
+
     def test_unverified_quote(self):
         rule=self.make(dict(tool="semantic",source="DJ-03",field="页眉",value="核对"))
         with patch.object(flow.model_client,"chat",return_value=SimpleNamespace(text='{"status":"passed","message":"ok","evidence":"虚构"}')):
